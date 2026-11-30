@@ -25,19 +25,27 @@ from aiogram.methods import (
     AnswerCallbackQuery,
     CopyMessage,
     DeleteMessage,
+    DeleteWebhook,
     EditMessageMedia,
     EditMessageReplyMarkup,
     EditMessageText,
     ForwardMessage,
     GetMe,
+    GetMyDescription,
+    GetMyShortDescription,
+    GetWebhookInfo,
     SendMediaGroup,
     SendMessage,
     SendPhoto,
     SendVenue,
     SetMyCommands,
+    SetMyDescription,
+    SetMyShortDescription,
 )
 from aiogram.methods.base import TelegramMethod
 from aiogram.types import (
+    BotDescription,
+    BotShortDescription,
     CallbackQuery,
     Chat,
     Contact,
@@ -50,6 +58,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
     Update,
     User,
+    WebhookInfo,
 )
 
 BOT_ID = 42
@@ -117,6 +126,10 @@ def validate(method: TelegramMethod) -> None:
         for command in method.commands:
             assert re.fullmatch(r"[a-z0-9_]{1,32}", command.command)
             assert 1 <= len(command.description) <= 256
+    if isinstance(method, SetMyDescription):
+        assert len(method.description or "") <= 512, "bot description too long"
+    if isinstance(method, SetMyShortDescription):
+        assert len(method.short_description or "") <= 120, "short description too long"
 
     markup = getattr(method, "reply_markup", None)
     if isinstance(markup, InlineKeyboardMarkup):
@@ -157,6 +170,9 @@ class MockSession(BaseSession):
         self.requests: list[TelegramMethod] = []
         self.messages: dict[tuple[int, int], ChatMessage] = {}
         self.blocked: set[int] = set()  # chats that "blocked the bot"
+        self.webhook_url = ""
+        self.descriptions: dict[str | None, str] = {}
+        self.short_descriptions: dict[str | None, str] = {}
         self._ids = itertools.count(10_000)
 
     async def close(self) -> None:
@@ -182,6 +198,21 @@ class MockSession(BaseSession):
     def _respond(self, method: TelegramMethod) -> Any:
         if isinstance(method, GetMe):
             return User(id=BOT_ID, is_bot=True, first_name="Test bot", username="test_bot")
+        if isinstance(method, GetWebhookInfo):
+            return WebhookInfo(url=self.webhook_url, has_custom_certificate=False, pending_update_count=0)
+        if isinstance(method, DeleteWebhook):
+            self.webhook_url = ""
+            return True
+        if isinstance(method, GetMyDescription):
+            return BotDescription(description=self.descriptions.get(method.language_code, ""))
+        if isinstance(method, SetMyDescription):
+            self.descriptions[method.language_code] = method.description
+            return True
+        if isinstance(method, GetMyShortDescription):
+            return BotShortDescription(short_description=self.short_descriptions.get(method.language_code, ""))
+        if isinstance(method, SetMyShortDescription):
+            self.short_descriptions[method.language_code] = method.short_description
+            return True
         if isinstance(method, SendMessage):
             return self._new(method.chat_id, text=method.text, markup=method.reply_markup)
         if isinstance(method, SendPhoto):

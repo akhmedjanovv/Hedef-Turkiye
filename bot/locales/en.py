@@ -486,4 +486,14 @@ STRINGS: dict[str, str] = {
     "cmd_lang": "Change language",
     "cmd_help": "Help",
     "cmd_admin": "Admin panel",
+    # ------------------------------------------ bot profile (plain text, no HTML)
+    "bot_description": (
+        "🇹🇷 Stays and transfers in Istanbul.\n\n"
+        "🏨 Book hostels, apartments and houses\n"
+        "🚖 Airport pickup and drop-off\n"
+        "ℹ️ Useful tips about the city\n"
+        "💬 Talk to a manager directly\n\n"
+        "Tap the button below to start 👇"
+    ),
+    "bot_short_description": "Hostels, apartments, houses and airport transfers in Istanbul 🏨🚖",
 }
