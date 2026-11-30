@@ -1,0 +1,41 @@
+"""Last-resort handlers for anything the other routers did not handle."""
+
+from __future__ import annotations
+
+from aiogram import F, Router
+from aiogram.enums import ChatType
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, ChatMemberUpdated, Message
+
+from bot.db import Database
+from bot.i18n import t
+from bot.keyboards import main_menu_kb
+
+router = Router(name="fallback")
+
+
+@router.callback_query()
+async def stale_button(cb: CallbackQuery, lang: str) -> None:
+    """Buttons from an old dialog (e.g. after the bot restarted)."""
+    await cb.answer(t(lang, "expired"), show_alert=True)
+
+
+@router.message(Command("id"))
+async def chat_id(message: Message) -> None:
+    """Send /id in the managers' group to learn the value for ADMIN_CHAT_ID."""
+    await message.answer(f"Chat ID: <code>{message.chat.id}</code>")
+
+
+@router.message(F.chat.type == ChatType.PRIVATE)
+async def unknown_message(message: Message, state: FSMContext, lang: str, is_admin: bool) -> None:
+    if await state.get_state() is not None:
+        await message.answer(t(lang, "unexpected_input"))
+        return
+    await message.answer(t(lang, "use_menu"), reply_markup=main_menu_kb(lang, is_admin))
+
+
+@router.my_chat_member(F.chat.type == ChatType.PRIVATE)
+async def blocked_or_unblocked(event: ChatMemberUpdated, db: Database) -> None:
+    """Remember who blocked the bot so broadcasts skip them."""
+    await db.set_user_active(event.from_user.id, event.new_chat_member.status not in ("kicked", "left"))

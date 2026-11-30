@@ -1,0 +1,14 @@
+[project]
+name = "hedef-turkiye-bot"
+version = "1.0.0"
+description = "Telegram bot for booking hostels, apartments and airport transfers in Istanbul"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"

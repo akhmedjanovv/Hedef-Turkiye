@@ -1,0 +1,408 @@
+"""Accommodation: catalogue of hostels / apartments / houses and the date & guest steps of a booking."""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+from typing import Any
+
+from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+from bot.callbacks import NOOP, CalCB, FlowCB, KindCB, NumCB, PropActCB, PropCB, RoomCB
+from bot.config import Settings
+from bot.constants import BOOKING_HORIZON_DAYS, KIND_EMOJI, MAX_GUESTS, MAX_NIGHTS
+from bot.datepicker import calendar_kb, picked_date
+from bot.db import Database, Property, Room, User
+from bot.handlers import checkout
+from bot.i18n import plural, t
+from bot.keyboards import nav_row, numbers_kb
+from bot.services.messages import edit_markup, edit_or_send, safe_delete
+from bot.services.render import property_card, room_title
+from bot.states import StayStates
+from bot.utils import esc, fmt_date, fmt_money, today
+
+router = Router(name="stays")
+logger = logging.getLogger(__name__)
+
+CAPTION_LIMIT = 1024
+TEXT_LIMIT = 4096
+
+
+# ------------------------------------------------------------------- catalogue
+
+
+async def open_catalog(
+    message: Message, db: Database, lang: str, settings: Settings, *, edit: bool = False
+) -> None:
+    """Entry point of the 🏨 section: choose a property type, or go straight to the cards."""
+    counts = await db.bookable_kind_counts()
+    if len(counts) == 1:
+        await show_property(message, db, lang, settings, next(iter(counts)), 0, edit=edit)
+        return
+    if not counts:
+        text, markup = t(lang, "stays_empty"), None
+    else:
+        builder = InlineKeyboardBuilder()
+        for kind, count in counts.items():
+            builder.button(
+                text=f"{KIND_EMOJI[kind]} {t(lang, f'kinds_{kind}')} ({count})", callback_data=KindCB(kind=kind)
+            )
+        builder.adjust(1)
+        text, markup = t(lang, "stays_choose_kind"), builder.as_markup()
+    if edit:
+        await edit_or_send(message, text, markup)
+    else:
+        await message.answer(text, reply_markup=markup)
+
+
+async def show_property(
+    message: Message, db: Database, lang: str, settings: Settings, kind: str, index: int, *, edit: bool
+) -> None:
+    """Property card with photo, description, prices and ◀️ ▶️ navigation."""
+    properties = await db.list_properties(kind, bookable_only=True)
+    if not properties:
+        await open_catalog(message, db, lang, settings, edit=edit)
+        return
+    index %= len(properties)
+    prop = properties[index]
+    rooms = await db.list_rooms(prop.id)
+    photo = prop.photos[0] if prop.photos else None
+    text = property_card(prop, rooms, lang, settings.currency, limit=CAPTION_LIMIT if photo else TEXT_LIMIT)
+    several_kinds = len(await db.bookable_kind_counts()) > 1
+    markup = _card_kb(lang, prop, kind, index, len(properties), show_back=several_kinds)
+    await _show_card(message, text, markup, photo, edit=edit)
+
+
+def _card_kb(lang: str, prop: Property, kind: str, index: int, total: int, *, show_back: bool) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if total > 1:
+        rows.append([
+            InlineKeyboardButton(text="◀️", callback_data=PropCB(kind=kind, i=(index - 1) % total).pack()),
+            InlineKeyboardButton(text=f"{index + 1} / {total}", callback_data=NOOP),
+            InlineKeyboardButton(text="▶️", callback_data=PropCB(kind=kind, i=(index + 1) % total).pack()),
+        ])
+    rows.append([InlineKeyboardButton(
+        text=t(lang, "btn_book"), callback_data=PropActCB(act="book", pid=prop.id).pack()
+    )])
+    extra = []
+    if len(prop.photos) > 1:
+        extra.append(InlineKeyboardButton(
+            text=t(lang, "btn_photos", n=len(prop.photos)), callback_data=PropActCB(act="photos", pid=prop.id).pack()
+        ))
+    if prop.has_location:
+        extra.append(InlineKeyboardButton(
+            text=t(lang, "btn_map"), callback_data=PropActCB(act="map", pid=prop.id).pack()
+        ))
+    if extra:
+        rows.append(extra)
+    if show_back:
+        rows.append([InlineKeyboardButton(
+            text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0).pack()
+        )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _show_card(
+    message: Message, text: str, markup: InlineKeyboardMarkup, photo: str | None, *, edit: bool
+) -> None:
+    if edit:
+        try:
+            if photo and message.photo:
+                await message.edit_media(InputMediaPhoto(media=photo, caption=text), reply_markup=markup)
+                return
+            if not photo and message.text is not None:
+                await message.edit_text(text, reply_markup=markup)
+                return
+        except TelegramBadRequest as error:
+            if "message is not modified" in str(error).lower():
+                return
+            logger.info("Cannot edit property card, re-sending: %s", error)
+        await safe_delete(message)
+    if photo:
+        try:
+            await message.answer_photo(photo, caption=text, reply_markup=markup)
+            return
+        except TelegramBadRequest as error:
+            logger.warning("Cannot send property photo: %s", error)
+    await message.answer(text, reply_markup=markup)
+
+
+@router.callback_query(KindCB.filter())
+async def on_kind(cb: CallbackQuery, callback_data: KindCB, db: Database, lang: str, settings: Settings) -> None:
+    await cb.answer()
+    await show_property(cb.message, db, lang, settings, callback_data.kind, 0, edit=True)
+
+
+@router.callback_query(PropCB.filter())
+async def on_navigate(cb: CallbackQuery, callback_data: PropCB, db: Database, lang: str, settings: Settings) -> None:
+    await cb.answer()
+    await show_property(cb.message, db, lang, settings, callback_data.kind, callback_data.i, edit=True)
+
+
+@router.callback_query(PropActCB.filter(F.act == "kinds"))
+async def on_back_to_kinds(cb: CallbackQuery, db: Database, lang: str, settings: Settings) -> None:
+    await cb.answer()
+    await open_catalog(cb.message, db, lang, settings, edit=True)
+
+
+@router.callback_query(PropActCB.filter(F.act == "photos"))
+async def on_photos(cb: CallbackQuery, callback_data: PropActCB, db: Database, lang: str) -> None:
+    prop = await db.get_property(callback_data.pid)
+    if prop is None or not prop.photos:
+        await cb.answer(t(lang, "no_photos"), show_alert=True)
+        return
+    await cb.answer()
+    caption = f"{KIND_EMOJI.get(prop.kind, '🏠')} <b>{esc(prop.name)}</b>"
+    if len(prop.photos) == 1:
+        await cb.message.answer_photo(prop.photos[0], caption=caption)
+        return
+    media = [InputMediaPhoto(media=prop.photos[0], caption=caption)]
+    media += [InputMediaPhoto(media=file_id) for file_id in prop.photos[1:10]]
+    await cb.message.answer_media_group(media)
+
+
+@router.callback_query(PropActCB.filter(F.act == "map"))
+async def on_map(cb: CallbackQuery, callback_data: PropActCB, db: Database, lang: str) -> None:
+    prop = await db.get_property(callback_data.pid)
+    if prop is None or not prop.has_location:
+        await cb.answer(t(lang, "no_location"), show_alert=True)
+        return
+    await cb.answer()
+    await cb.message.answer_venue(
+        latitude=prop.latitude, longitude=prop.longitude, title=prop.name,
+        address=prop.address or prop.district or prop.name,
+    )
+
+
+# ----------------------------------------------------------- booking: room type
+
+
+def _rooms_kb(lang: str, rooms: list[Room], currency: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for room in rooms:
+        builder.button(
+            text=t(lang, "room_btn", name=room_title(room, lang), price=fmt_money(room.price, currency)),
+            callback_data=RoomCB(rid=room.id),
+        )
+    builder.adjust(1)
+    builder.row(*nav_row(lang, back=False))
+    return builder.as_markup()
+
+
+@router.callback_query(PropActCB.filter(F.act == "book"))
+async def on_book(
+    cb: CallbackQuery, callback_data: PropActCB, db: Database, lang: str, state: FSMContext, settings: Settings
+) -> None:
+    prop = await db.get_property(callback_data.pid)
+    rooms = await db.list_rooms(prop.id) if prop and prop.is_active else []
+    if not rooms:
+        await cb.answer(t(lang, "not_available"), show_alert=True)
+        return
+    await cb.answer()
+    await state.clear()
+    if len(rooms) == 1:
+        await _ask_check_in(cb.message, state, lang, prop, rooms[0], new_message=True)
+        return
+    await cb.message.answer(
+        t(lang, "choose_room", name=esc(prop.name)), reply_markup=_rooms_kb(lang, rooms, settings.currency)
+    )
+
+
+@router.callback_query(RoomCB.filter())
+async def on_room(cb: CallbackQuery, callback_data: RoomCB, db: Database, lang: str, state: FSMContext) -> None:
+    room = await db.get_room(callback_data.rid)
+    prop = await db.get_property(room.property_id) if room else None
+    if room is None or prop is None or not room.is_active or not prop.is_active:
+        await cb.answer(t(lang, "not_available"), show_alert=True)
+        return
+    await cb.answer()
+    await _ask_check_in(cb.message, state, lang, prop, room, new_message=False)
+
+
+# --------------------------------------------------------------- booking: dates
+
+
+def _summary(lang: str, data: dict[str, Any], *extra: str) -> str:
+    """Property/room header, the values chosen so far, then any extra paragraphs."""
+    parts = [t(lang, "stay_header", prop=esc(data["prop_name"]), room=esc(data["room_name"]))]
+    lines = []
+    if data.get("check_in"):
+        check_in = date.fromisoformat(data["check_in"])
+        lines.append(t(lang, "line_check_in", date=fmt_date(check_in, lang)))
+        if data.get("check_out"):
+            check_out = date.fromisoformat(data["check_out"])
+            nights = plural(lang, (check_out - check_in).days, "pl_nights")
+            lines.append(t(lang, "line_check_out", date=fmt_date(check_out, lang), nights=nights))
+    if data.get("guests"):
+        lines.append(t(lang, "line_guests", guests=plural(lang, data["guests"], "pl_people")))
+    if lines:
+        parts.append("\n".join(lines))
+    parts.extend(extra)
+    return "\n\n".join(parts)
+
+
+def _check_in_bounds() -> tuple[date, date]:
+    first = today()
+    return first, first + timedelta(days=BOOKING_HORIZON_DAYS)
+
+
+def _check_out_bounds(check_in: date) -> tuple[date, date]:
+    return check_in + timedelta(days=1), check_in + timedelta(days=MAX_NIGHTS)
+
+
+async def _ask_check_in(
+    message: Message, state: FSMContext, lang: str, prop: Property, room: Room, *,
+    new_message: bool, notice: str | None = None,
+) -> None:
+    await state.set_state(StayStates.check_in)
+    await state.update_data(
+        flow="stay", prop_id=prop.id, room_id=room.id, prop_name=prop.name, room_name=room_title(room, lang),
+        check_in=None, check_out=None, guests=None,
+    )
+    data = await state.get_data()
+    first, last = _check_in_bounds()
+    markup = calendar_kb(lang, first.year, first.month, min_date=first, max_date=last)
+    paragraphs = ([notice] if notice else []) + [t(lang, "ask_check_in")]
+    text = _summary(lang, data, *paragraphs)
+    if new_message:
+        await message.answer(text, reply_markup=markup)
+    else:
+        await edit_or_send(message, text, markup)
+
+
+async def _ask_check_out(message: Message, state: FSMContext, lang: str) -> None:
+    await state.set_state(StayStates.check_out)
+    await state.update_data(check_out=None, guests=None)
+    data = await state.get_data()
+    check_in = date.fromisoformat(data["check_in"])
+    first, last = _check_out_bounds(check_in)
+    markup = calendar_kb(lang, first.year, first.month, min_date=first, max_date=last, marked=check_in)
+    await edit_or_send(message, _summary(lang, data, t(lang, "ask_check_out")), markup)
+
+
+@router.callback_query(StayStates.check_in, CalCB.filter(F.act == "nav"))
+async def check_in_nav(cb: CallbackQuery, callback_data: CalCB, lang: str) -> None:
+    first, last = _check_in_bounds()
+    await cb.answer()
+    await edit_markup(cb.message, calendar_kb(lang, callback_data.y, callback_data.m, min_date=first, max_date=last))
+
+
+@router.callback_query(StayStates.check_in, CalCB.filter(F.act == "day"))
+async def check_in_day(cb: CallbackQuery, callback_data: CalCB, state: FSMContext, lang: str) -> None:
+    first, last = _check_in_bounds()
+    picked = picked_date(callback_data.y, callback_data.m, callback_data.d)
+    if picked is None or not first <= picked <= last:
+        await cb.answer(t(lang, "date_unavailable"), show_alert=True)
+        return
+    await cb.answer()
+    await state.update_data(check_in=picked.isoformat())
+    await _ask_check_out(cb.message, state, lang)
+
+
+@router.callback_query(StayStates.check_out, CalCB.filter(F.act == "nav"))
+async def check_out_nav(cb: CallbackQuery, callback_data: CalCB, state: FSMContext, lang: str) -> None:
+    check_in = date.fromisoformat((await state.get_data())["check_in"])
+    first, last = _check_out_bounds(check_in)
+    await cb.answer()
+    await edit_markup(cb.message, calendar_kb(
+        lang, callback_data.y, callback_data.m, min_date=first, max_date=last, marked=check_in
+    ))
+
+
+@router.callback_query(StayStates.check_out, CalCB.filter(F.act == "day"))
+async def check_out_day(
+    cb: CallbackQuery, callback_data: CalCB, state: FSMContext, lang: str, db: Database, user: User | None
+) -> None:
+    data = await state.get_data()
+    check_in = date.fromisoformat(data["check_in"])
+    first, last = _check_out_bounds(check_in)
+    picked = picked_date(callback_data.y, callback_data.m, callback_data.d)
+    if picked is None or not first <= picked <= last:
+        await cb.answer(t(lang, "date_unavailable"), show_alert=True)
+        return
+    room = await db.get_room(data["room_id"])
+    prop = await db.get_property(data["prop_id"])
+    if room is None or prop is None or not room.is_active or not prop.is_active:
+        await state.clear()
+        await cb.answer(t(lang, "not_available"), show_alert=True)
+        return
+
+    free = await db.free_units(room, check_in, picked)
+    if free <= 0:
+        await cb.answer(t(lang, "no_availability_alert"), show_alert=True)
+        notice = t(
+            lang, "no_availability",
+            check_in=fmt_date(check_in, lang, weekday=False), check_out=fmt_date(picked, lang, weekday=False),
+        )
+        await _ask_check_in(cb.message, state, lang, prop, room, new_message=False, notice=notice)
+        return
+
+    await cb.answer()
+    max_guests = min(free * room.capacity, MAX_GUESTS)
+    await state.update_data(check_out=picked.isoformat(), max_guests=max_guests)
+    if max_guests == 1:
+        await state.update_data(guests=1)
+        await _finish(cb.message, state, lang, user)
+        return
+    await state.set_state(StayStates.guests)
+    data = await state.get_data()
+    await edit_or_send(cb.message, _summary(lang, data, t(lang, "ask_guests")), numbers_kb(lang, max_guests))
+
+
+@router.callback_query(StayStates.guests, NumCB.filter())
+async def guests_chosen(
+    cb: CallbackQuery, callback_data: NumCB, state: FSMContext, lang: str, user: User | None
+) -> None:
+    if not 1 <= callback_data.n <= (await state.get_data()).get("max_guests", 1):
+        await cb.answer(t(lang, "expired"), show_alert=True)
+        return
+    await cb.answer()
+    await state.update_data(guests=callback_data.n)
+    await _finish(cb.message, state, lang, user)
+
+
+async def _finish(message: Message, state: FSMContext, lang: str, user: User | None) -> None:
+    """Freeze the selection message (no buttons) and continue with contact details."""
+    await edit_or_send(message, _summary(lang, await state.get_data()))
+    await checkout.ask_name(message, state, lang, user)
+
+
+# ---------------------------------------------------------------- back buttons
+
+
+@router.callback_query(StayStates.check_in, FlowCB.filter(F.act == "back"))
+async def back_from_check_in(cb: CallbackQuery, state: FSMContext, db: Database, lang: str, settings: Settings) -> None:
+    prop_id = (await state.get_data()).get("prop_id", 0)
+    await state.clear()
+    await cb.answer()
+    prop = await db.get_property(prop_id)
+    rooms = await db.list_rooms(prop_id)
+    if prop and len(rooms) > 1:
+        await edit_or_send(
+            cb.message, t(lang, "choose_room", name=esc(prop.name)), _rooms_kb(lang, rooms, settings.currency)
+        )
+    else:
+        await safe_delete(cb.message)
+
+
+@router.callback_query(StayStates.check_out, FlowCB.filter(F.act == "back"))
+async def back_from_check_out(cb: CallbackQuery, state: FSMContext, db: Database, lang: str) -> None:
+    data = await state.get_data()
+    room = await db.get_room(data.get("room_id", 0))
+    prop = await db.get_property(data.get("prop_id", 0))
+    if room is None or prop is None:
+        await state.clear()
+        await cb.answer(t(lang, "not_available"), show_alert=True)
+        return
+    await cb.answer()
+    await _ask_check_in(cb.message, state, lang, prop, room, new_message=False)
+
+
+@router.callback_query(StayStates.guests, FlowCB.filter(F.act == "back"))
+async def back_from_guests(cb: CallbackQuery, state: FSMContext, lang: str) -> None:
+    await cb.answer()
+    await _ask_check_out(cb.message, state, lang)
