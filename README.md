@@ -65,11 +65,8 @@ python -m bot
    unzip -o hedef-turkiye-bot.zip -d /opt
    bash /opt/Hedef-Turkiye/deploy/install.sh
    ```
-   Скрипт Python ва кутубхоналарни ўрнатади ва ботни тизим хизмати (`hedef-bot`) қилиб қўяди. Бу хизмат сервер қайта ёқилганда ҳам ўзи ишга тушади.
-4. **Созламаларни ёзинг:** `nano /opt/Hedef-Turkiye/.env` — `BOT_TOKEN` ва `ADMIN_IDS` ни тўлдиринг. Сақлаш учун `Ctrl+O`, `Enter`, чиқиш учун `Ctrl+X` босинг. Кейин ботни ишга туширинг:
-   ```bash
-   systemctl restart hedef-bot
-   ```
+   Скрипт Python ва кутубхоналарни ўрнатади, кейин **бот токенини** ва **Telegram ID'ингизни** сўрайди — уларни қўйинг (PowerShell'да сичқончанинг ўнг тугмаси билан). Сўнг ботни тизим хизмати (`hedef-bot`) қилиб ишга туширади ва ишлаётганини текширади. Охирида «ТАЙЁР: бот @... ишлаяпти» ёзуви чиқиши керак. Бу хизмат сервер қайта ёқилганда ҳам ўзи ишга тушади.
+4. **Алоқа маълумотлари** (ихтиёрий): `nano /opt/Hedef-Turkiye/.env` — `CONTACT_PHONE`, `CONTACT_TELEGRAM` ва бошқаларни тўлдиринг. Сақлаш учун `Ctrl+O`, `Enter`, чиқиш учун `Ctrl+X` босинг. Кейин `systemctl restart hedef-bot`.
 
 Ботни бошқариш:
 - `systemctl status hedef-bot` — ишлаяптими (`active (running)` бўлиши керак)
