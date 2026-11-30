@@ -2,7 +2,7 @@
 name = "hedef-turkiye-bot"
 version = "1.0.0"
 description = "Telegram bot for booking hostels, apartments and airport transfers in Istanbul"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -11,4 +11,4 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"

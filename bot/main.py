@@ -9,10 +9,11 @@ from urllib.parse import urlparse
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatType, ParseMode
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramUnauthorizedError
 from aiogram.fsm.storage.base import BaseStorage
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand, BotCommandScopeChat, ErrorEvent
+from aiogram.utils.token import TokenValidationError
 
 from bot.config import Settings
 from bot.db import Database
@@ -111,24 +112,29 @@ async def main() -> None:
     settings = Settings.from_env()
     if not settings.bot_token:
         sys.exit("BOT_TOKEN is not set. Copy .env.example to .env and put the token from @BotFather there.")
+    try:
+        bot = Bot(
+            settings.bot_token,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True),
+        )
+    except TokenValidationError:
+        sys.exit("BOT_TOKEN in .env looks wrong. Copy it again from @BotFather — it looks like 123456789:AAH...")
     if not settings.admin_ids:
         logger.warning("ADMIN_IDS is empty: nobody will receive new orders and the admin panel is unavailable.")
     set_default_lang(settings.default_lang)
 
     db = Database(settings.db_path)
     await db.connect()
-    await seed(db, settings)
-
-    bot = Bot(
-        settings.bot_token,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True),
-    )
-    dispatcher = create_dispatcher(db, settings)
     try:
+        await seed(db, settings)
         await prepare_bot(bot, settings)
         me = await bot.get_me()
         logger.info("Bot @%s is running. Press Ctrl+C to stop.", me.username)
+        dispatcher = create_dispatcher(db, settings)
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
+    except TelegramUnauthorizedError:
+        sys.exit("Telegram rejected BOT_TOKEN: it is wrong or was revoked. "
+                 "Copy the current token from @BotFather → /mybots → API Token.")
     finally:
         await db.close()
         await bot.session.close()
