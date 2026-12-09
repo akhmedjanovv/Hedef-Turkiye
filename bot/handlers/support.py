@@ -10,6 +10,7 @@ import logging
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
@@ -20,7 +21,7 @@ from aiogram.types import User as TgUser
 
 from bot.callbacks import SupportCB
 from bot.config import Settings
-from bot.constants import KIND_EMOJI, PRICE_REQUEST_COOLDOWN
+from bot.constants import AUDIENCE_EMOJI, KIND_EMOJI, PRICE_REQUEST_COOLDOWN
 from bot.db import Database, Property
 from bot.i18n import normalize_lang, t
 from bot.keyboards import support_kb
@@ -29,7 +30,7 @@ from bot.services.messages import edit_or_send
 from bot.services.notify import admin_lang
 from bot.services.render import client_line
 from bot.states import SupportStates
-from bot.utils import esc
+from bot.utils import esc, truncate
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,8 @@ reply_router = Router(name="support_reply")
 
 # (client id, what was asked) → when admins were last told about it.
 _recent_requests: dict[tuple[int, str], float] = {}
+# How much of the client's own «✍️ Бошқа» text goes into the ready-made message to the admin.
+DRAFT_NOTE_LIMIT = 80
 
 
 def reset_recent_requests() -> None:
@@ -87,13 +90,25 @@ async def _open_chat(state: FSMContext) -> None:
     await state.update_data(header_sent=True)
 
 
-def write_admin_kb(lang: str, settings: Settings) -> InlineKeyboardMarkup | None:
-    """«✍️ Админга ёзиш»: opens the admin's own Telegram chat (CONTACT_TELEGRAM), if it is set."""
+def write_admin_kb(lang: str, settings: Settings, draft: str | None = None) -> InlineKeyboardMarkup | None:
+    """«✍️ Админга ёзиш»: opens the admin's own Telegram chat (CONTACT_TELEGRAM), if it is set.
+
+    ``draft`` is typed into the client's message field there (t.me/<username>?text=…),
+    so the client only presses «send». Apps that don't support it just open the chat.
+    """
     if not settings.telegram_url:
         return None
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t(lang, "btn_write_admin"), url=settings.telegram_url)]
-    ])
+    url = settings.telegram_url + (f"?text={quote(draft, safe='')}" if draft else "")
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_write_admin"), url=url)]])
+
+
+def lead_draft(lang: str, kind: str, district: str, audience: str, note: str | None = None) -> str:
+    """The client's ready-made message to the admin: «…сўров қолдирдим: Квартира (6–12 ой), Fatih тумани, ким учун: Оила.»"""
+    if note:  # «✍️ Бошқа»: the client's own words say who it is for
+        who = truncate(note, DRAFT_NOTE_LIMIT)
+    else:
+        who = t(lang, f"aud_{audience}").removeprefix(AUDIENCE_EMOJI.get(audience, "")).strip()
+    return t(lang, "lead_draft", kind=t(lang, f"kinds_{kind}"), district=district, audience=who)
 
 
 def _audience_line(audience: str | None, lang: str, note: str | None = None) -> str:
@@ -133,7 +148,7 @@ async def send_lead(
         await message.answer(t(lang, "support_unavailable"))
         return
     await _open_chat(state)
-    markup = write_admin_kb(lang, settings)
+    markup = write_admin_kb(lang, settings, lead_draft(lang, kind, district, audience, note))
     text = t(
         lang, "lead_sent",
         kind=kind_title(kind, lang), district=esc(district), audience=_audience_line(audience, lang, note),

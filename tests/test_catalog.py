@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from urllib.parse import parse_qs, urlsplit
 
 from aiogram.methods import CopyMessage, EditMessageText, ForwardMessage, SendMessage
 from aiogram.types import InlineKeyboardMarkup
@@ -15,6 +16,7 @@ from bot.callbacks import AdmCB, AudienceCB, DistrictCB, KindCB, PlaceReqCB, Pri
 from bot.config import _districts
 from bot.constants import DEFAULT_DISTRICTS
 from bot.db import SCHEMA, Database
+from bot.handlers import support
 from bot.i18n import t
 from bot.services.catalog import district_key, districts
 from tests.conftest import ADMIN, CLIENT, CLIENT2, _telegram, make_settings
@@ -39,6 +41,13 @@ def last_notification(tg, chat_id: int, marker: str):
 
 def lead_numbers(text: str) -> list[int]:
     return [int(number) for number in re.findall(r"№(\d+)", text)]
+
+
+def write_admin_link(message) -> tuple[str, str]:
+    """«✍️ Админга ёзиш» on a message → (the chat it opens, the text typed in for the client)."""
+    [button] = [button for button in message.buttons() if button.url]
+    url = urlsplit(button.url)
+    return f"{url.netloc}{url.path}", parse_qs(url.query)["text"][0]
 
 
 # ------------------------------------------------------------ the client side
@@ -75,8 +84,12 @@ async def test_kind_district_and_who_send_the_request_to_the_admin(tg_catalog):
         UZ, "lead_sent", kind="🏢 Квартира (6–12 ой)", district="Zeytinburnu", audience="👨‍👩‍👧 Оила\n",
         hint=t(UZ, "lead_hint_button"),
     )
-    [button] = confirmation.buttons()
-    assert (button.text, button.url) == (t(UZ, "btn_write_admin"), "https://t.me/hedef_manager")
+    assert confirmation.buttons()[0].text == t(UZ, "btn_write_admin")
+    # It opens the admin's own chat with the client's message already typed in.
+    assert write_admin_link(confirmation) == (
+        "t.me/hedef_manager",
+        "Ассалому алайкум! Ботда сўров қолдирдим: Квартира (6–12 ой), Zeytinburnu тумани, ким учун: Оила.",
+    )
     [lead] = await db.list_leads(limit=10)
     assert (lead.user_id, lead.kind, lead.district, lead.audience, lead.note) == (
         CLIENT, "apartment", "Zeytinburnu", "family", None
@@ -113,6 +126,9 @@ async def test_other_asks_the_client_to_write_and_the_text_goes_to_the_admin(tg_
     assert t("ru", "btn_stays") in reply_keyboard(requests)  # the main menu is back
     assert "🛏 Хостел · 📍 Fatih\n✍️ Другое: «2 нафар ишчи, 3 ойга»" in confirmation
     assert t("ru", "btn_write_admin") in tg.button_texts(CLIENT)
+    assert write_admin_link(tg.session.last(CLIENT))[1] == (
+        "Здравствуйте! Пишу по запросу из бота: Хостел, район Fatih, для кого: 2 нафар ишчи, 3 ойга."
+    )
     [request] = sent_texts(requests, ADMIN)  # the admin reads it in their own language
     assert "🛏 Ҳостел · 📍 Fatih\n✍️ Бошқа: «2 нафар ишчи, 3 ойга»" in request
     [lead] = await db.list_leads(limit=10)
@@ -144,6 +160,15 @@ async def test_without_the_admin_username_there_is_no_write_button(seeded_db):
         assert t(UZ, "lead_hint") in confirmation.text and not confirmation.buttons()
     finally:
         tg.close()
+
+
+def test_the_typed_in_message_keeps_the_link_short():
+    note = "ж" * 200
+    draft = support.lead_draft("uz_cyrl", "apartment", "Bayrampaşa", "other", note)
+    assert draft.endswith("ким учун: " + "ж" * (support.DRAFT_NOTE_LIMIT - 1) + "….")
+    markup = support.write_admin_kb("uz_cyrl", make_settings(), draft)
+    assert len(markup.inline_keyboard[0][0].url) < 1000
+    assert support.write_admin_kb("uz_cyrl", make_settings(contact_telegram=""), draft) is None
 
 
 async def test_districts_of_places_outside_the_list_are_added(tg_catalog):

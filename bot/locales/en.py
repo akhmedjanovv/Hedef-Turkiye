@@ -100,7 +100,12 @@ STRINGS: dict[str, str] = {
         "👨‍💼 The admin will contact you soon.\n{hint}"
     ),
     "lead_hint": "💬 Any questions? Write here and we'll pass them on to the admin.",
-    "lead_hint_button": "💬 Any questions? Write here, or tap «✍️ Write to the admin» to message them directly.",
+    "lead_hint_button": (
+        "💬 Any questions? Write here. Or tap «✍️ Write to the admin» — a chat with the admin opens "
+        "with your request already typed, just send it."
+    ),
+    # Plain text (not HTML): typed into the client's message field in the admin's chat.
+    "lead_draft": "Hello! I'm writing about my request in the bot: {kind}, {district} district, for: {audience}.",
     "btn_write_admin": "✍️ Write to the admin",
     "card_prices": "💰 <b>Prices (per night):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
