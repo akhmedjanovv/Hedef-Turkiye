@@ -119,8 +119,11 @@ async def test_admin_sees_admin_button_and_can_switch_language(tg):
 FATIH = district_key("Fatih")
 
 
-async def open_cards(tg: Telegram, user_id: int, kind: str, district: str, audience: str, note: str = "2 нафар ишчи"):
-    """🏨 → kind → district → who is it for (for «✍️ Бошқа» the client also writes ``note``)."""
+async def choose_place(tg: Telegram, user_id: int, kind: str, district: str, audience: str, note: str = "2 нафар ишчи"):
+    """🏨 → kind → district → who is it for (for «✍️ Бошқа» the client also writes ``note``).
+
+    With booking off this sends the request to the admins; with booking on the cards open.
+    """
     await tg.send(user_id, t(UZ, "btn_stays"))
     await tg.press(user_id, data=KindCB(kind=kind))
     await tg.press(user_id, data=DistrictCB(kind=kind, d=district_key(district)))
@@ -167,7 +170,7 @@ async def test_catalogue_kinds_districts_audience_cards_photos_and_map(tg):
     laleli = (await db.list_properties("hostel"))[0]
     await db.update_property(laleli.id, photos=["p1", "p2", "p3"])
     await db.update_property(second, photos=["s1"])
-    requests = await open_cards(tg, CLIENT, "hostel", "Fatih", "family")
+    requests = await choose_place(tg, CLIENT, "hostel", "Fatih", "family")
     assert any(isinstance(m, SendPhoto) for m in requests)
     await tg.press(CLIENT, text="▶️")
     assert tg.session.last(CLIENT).photo == "s1"
@@ -193,9 +196,9 @@ async def test_disabled_property_is_hidden(tg):
 async def test_full_stay_booking_and_admin_confirmation(tg, future):
     db = tg.dp["db"]
     await start(tg, CLIENT)
-    await open_cards(tg, CLIENT, "hostel", "Fatih", "student")
+    await choose_place(tg, CLIENT, "hostel", "Fatih", "student")
     await tg.press(CLIENT, text=t(UZ, "btn_book"))
-    prop, dorm = await room_by_price(tg, "Hedef Hostel Laleli", 15)
+    _, dorm = await room_by_price(tg, "Hedef Hostel Laleli", 15)
     await tg.press(CLIENT, data=RoomCB(rid=dorm.id))
     await pick_date(tg, CLIENT, future(10))
     await pick_date(tg, CLIENT, future(13))
@@ -569,7 +572,7 @@ async def test_admin_creates_property_with_photos_location_and_room(tg_empty):
     tg = tg_empty
     db = tg.dp["db"]
     await start(tg, ADMIN)
-    await open_cards(tg, ADMIN, "hostel", "Fatih", "student")
+    await choose_place(tg, ADMIN, "hostel", "Fatih", "student")
     assert t(UZ, "stays_no_match") in tg.session.last(ADMIN).text
 
     await tg.send(ADMIN, t(UZ, "btn_admin"))

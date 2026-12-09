@@ -1,7 +1,8 @@
 """SQLite storage built on aiosqlite.
 
-Tables: users, properties (hostels/apartments/houses), rooms (bookable room or
-bed types of a property), bookings, transfers, transfer_prices, support_links.
+Tables: users, properties (hostels/apartments), rooms (bookable room or bed types
+of a property), bookings, transfers, transfer_prices, support_links and leads
+(«what place, where, for whom» requests clients send from the 🏨 section).
 """
 
 from __future__ import annotations
@@ -115,6 +116,17 @@ CREATE TABLE IF NOT EXISTS support_links (
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (chat_id, message_id)
 );
+
+CREATE TABLE IF NOT EXISTS leads (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    kind        TEXT NOT NULL,
+    district    TEXT NOT NULL DEFAULT '',
+    audience    TEXT NOT NULL,
+    note        TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
 """
 
 
@@ -325,6 +337,35 @@ class Transfer:
             comment=row["comment"],
             status=row["status"],
             created_at=row["created_at"],
+            username=row["username"],
+        )
+
+
+@dataclass
+class Lead:
+    """A client's request from the 🏨 section: kind, district, who it is for."""
+
+    id: int
+    user_id: int
+    kind: str
+    district: str
+    audience: str
+    note: str | None
+    created_at: str  # UTC, 'YYYY-MM-DD HH:MM:SS'
+    full_name: str = ""
+    username: str | None = None
+
+    @classmethod
+    def from_row(cls, row: aiosqlite.Row) -> Lead:
+        return cls(
+            id=row["id"],
+            user_id=row["user_id"],
+            kind=row["kind"],
+            district=row["district"],
+            audience=row["audience"],
+            note=row["note"],
+            created_at=row["created_at"],
+            full_name=row["full_name"] or "",
             username=row["username"],
         )
 
@@ -749,6 +790,43 @@ class Database:
             "SELECT user_id FROM support_links WHERE chat_id = ? AND message_id = ?", (chat_id, message_id)
         )
         return row["user_id"] if row else None
+
+    # ---------------------------------------------------------------- leads
+
+    async def create_lead(
+        self, user_id: int, kind: str, district: str, audience: str, note: str | None = None
+    ) -> int:
+        lead_id, _ = await self._write(
+            "INSERT INTO leads (user_id, kind, district, audience, note) VALUES (?, ?, ?, ?, ?)",
+            (user_id, kind, district, audience, note),
+        )
+        return lead_id
+
+    async def list_leads(self, *, limit: int, offset: int = 0) -> list[Lead]:
+        """Newest first, with the client's name and @username."""
+        rows = await self._all(
+            "SELECT l.*, u.full_name AS full_name, u.username AS username FROM leads l "
+            "LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+        return [Lead.from_row(row) for row in rows]
+
+    async def count_leads(self, since_utc: str | None = None) -> int:
+        if since_utc:
+            row = await self._one("SELECT COUNT(*) FROM leads WHERE created_at >= ?", (since_utc,))
+        else:
+            row = await self._one("SELECT COUNT(*) FROM leads")
+        return row[0] if row else 0
+
+    async def lead_counts(self, since_utc: str | None = None) -> list[tuple[str, str, str, int]]:
+        """(district, kind, audience, number of requests) for requests made since ``since_utc``."""
+        where, params = ("WHERE created_at >= ?", (since_utc,)) if since_utc else ("", ())
+        rows = await self._all(
+            f"SELECT district, kind, audience, COUNT(*) AS n FROM leads {where} "
+            "GROUP BY district, kind, audience",
+            params,
+        )
+        return [(row["district"], row["kind"], row["audience"], row["n"]) for row in rows]
 
     # ---------------------------------------------------------------- stats
 

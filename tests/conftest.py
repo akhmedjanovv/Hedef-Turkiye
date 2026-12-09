@@ -27,12 +27,13 @@ _DISPATCHER = create_dispatcher(Database(":memory:"), Settings(bot_token="42:TES
 
 
 def make_settings(**overrides) -> Settings:
-    values = dict(
-        bot_token="42:TEST", admin_ids=frozenset({ADMIN}), admin_chat_id=None, currency="$",
-        contact_phone="+90 555 000 00 00", contact_telegram="hedef_manager", contact_whatsapp="+90 555 000 00 00",
-        contact_instagram="hedef.turkiye", office_address="Laleli, Fatih", office_lat=41.0094, office_lon=28.9561,
-        booking_enabled=True, districts=("Fatih", "Zeytinburnu", "Bayrampaşa"),
-    )
+    values = {
+        "bot_token": "42:TEST", "admin_ids": frozenset({ADMIN}), "admin_chat_id": None, "currency": "$",
+        "contact_phone": "+90 555 000 00 00", "contact_telegram": "hedef_manager",
+        "contact_whatsapp": "+90 555 000 00 00", "contact_instagram": "hedef.turkiye",
+        "office_address": "Laleli, Fatih", "office_lat": 41.0094, "office_lon": 28.9561,
+        "booking_enabled": True, "districts": ("Fatih", "Zeytinburnu", "Bayrampaşa"),
+    }
     values.update(overrides)
     return Settings(**values)
 
@@ -54,7 +55,7 @@ async def seeded_db(db):
 async def _telegram(database: Database, settings: Settings) -> Telegram:
     set_default_lang(settings.default_lang)
     broadcast.SEND_DELAY = 0
-    support.reset_price_requests()
+    support.reset_recent_requests()
     _DISPATCHER["db"] = database
     _DISPATCHER["settings"] = settings
     _DISPATCHER.fsm.storage = MemoryStorage()

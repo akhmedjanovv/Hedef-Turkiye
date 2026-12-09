@@ -492,7 +492,7 @@ async def _finish_location(
     await message.answer(notice, reply_markup=main_menu_kb(lang, True))
     await send_prop_view(message, db, lang, prop_id, booking=booking)
     if wizard and not booking:
-        await message.answer(t(lang, "adm_prop_created_visible"))
+        await message.answer(t(lang, "adm_prop_ready"))
     elif wizard:
         builder = InlineKeyboardBuilder()
         builder.button(text=t(lang, "adm_btn_add_room"), callback_data=AdmCB(act="room_new", id=prop_id))

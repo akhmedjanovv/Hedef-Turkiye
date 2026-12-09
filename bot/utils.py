@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import math
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from bot.constants import TZ
 from bot.i18n import t
@@ -22,6 +22,23 @@ def now_local() -> datetime:
 
 def today() -> date:
     return now_local().date()
+
+
+_DB_TIME = "%Y-%m-%d %H:%M:%S"  # how SQLite's datetime('now') writes UTC time
+
+
+def days_ago_utc(days: int) -> str:
+    """Start of the Istanbul day ``days - 1`` days ago as a database UTC time: 1 → since midnight today."""
+    start = datetime.combine(today() - timedelta(days=days - 1), datetime.min.time(), tzinfo=TZ)
+    return start.astimezone(UTC).strftime(_DB_TIME)
+
+
+def db_time_local(raw: str) -> datetime | None:
+    """A UTC time stored by the database → Istanbul time."""
+    try:
+        return datetime.strptime(raw, _DB_TIME).replace(tzinfo=UTC).astimezone(TZ)
+    except (TypeError, ValueError):
+        return None
 
 
 def fmt_date(d: date, lang: str | None, *, weekday: bool = True) -> str:

@@ -1,8 +1,11 @@
-"""Admin panel: main menu, statistics, unprocessed orders and the next 7 days."""
+"""Admin panel: main menu, statistics, unprocessed orders and the next 7 days.
+
+«📊 Сўровлар» (requests from the 🏨 section) lives in leads.py.
+"""
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
@@ -13,7 +16,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.callbacks import AdmCB, ModCB
 from bot.config import Settings
-from bot.constants import STATUS_EMOJI, TZ
+from bot.constants import STATUS_EMOJI
 from bot.db import Booking, Database, Transfer
 from bot.handlers.admin import moderation
 from bot.i18n import plural, t
@@ -21,7 +24,7 @@ from bot.keyboards import back_kb
 from bot.middlewares import IsAdmin
 from bot.services.messages import edit_or_send
 from bot.services.render import vehicle_label
-from bot.utils import esc, fmt_date, fmt_money, now_local, split_text, today
+from bot.utils import days_ago_utc, esc, fmt_date, fmt_money, now_local, split_text, today
 
 router = Router(name="admin_panel")
 router.message.filter(F.chat.type == ChatType.PRIVATE, IsAdmin())
@@ -30,20 +33,21 @@ router.callback_query.filter(IsAdmin())
 DIRECTION_ICON = {"arrival": "🛬", "departure": "🛫", "city": "🗺"}
 
 
-def admin_menu_kb(lang: str, pending: int) -> InlineKeyboardMarkup:
+def admin_menu_kb(lang: str, pending: int, leads_today: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
+    builder.button(text=t(lang, "adm_btn_leads", n=leads_today), callback_data=AdmCB(act="leads"))
     builder.button(text=t(lang, "adm_btn_stats"), callback_data=AdmCB(act="stats"))
     builder.button(text=t(lang, "adm_btn_pending", n=pending), callback_data=AdmCB(act="pending"))
     builder.button(text=t(lang, "adm_btn_upcoming"), callback_data=AdmCB(act="upcoming"))
     builder.button(text=t(lang, "adm_btn_props"), callback_data=AdmCB(act="props"))
     builder.button(text=t(lang, "adm_btn_prices"), callback_data=AdmCB(act="prices"))
     builder.button(text=t(lang, "adm_btn_broadcast"), callback_data=AdmCB(act="broadcast"))
-    builder.adjust(2)
+    builder.adjust(1, 2)
     return builder.as_markup()
 
 
 async def send_admin_menu(message: Message, db: Database, lang: str, *, edit: bool = False) -> None:
-    markup = admin_menu_kb(lang, await db.count_pending())
+    markup = admin_menu_kb(lang, await db.count_pending(), await db.count_leads(days_ago_utc(1)))
     if edit:
         await edit_or_send(message, t(lang, "adm_title"), markup)
     else:
@@ -60,7 +64,6 @@ async def on_menu(cb: CallbackQuery, state: FSMContext, db: Database, lang: str)
 @router.callback_query(AdmCB.filter(F.act == "stats"))
 async def on_stats(cb: CallbackQuery, db: Database, lang: str, settings: Settings) -> None:
     now = now_local()
-    day_start_utc = datetime(now.year, now.month, now.day, tzinfo=TZ).astimezone(timezone.utc)
     month_start = date(now.year, now.month, 1)
     next_month = date(now.year + (now.month == 12), now.month % 12 + 1, 1)
     bookings = await db.status_counts("bookings")
@@ -68,7 +71,7 @@ async def on_stats(cb: CallbackQuery, db: Database, lang: str, settings: Setting
     text = t(
         lang, "adm_stats",
         users=await db.count_users(),
-        users_today=await db.count_users(day_start_utc.strftime("%Y-%m-%d %H:%M:%S")),
+        users_today=await db.count_users(days_ago_utc(1)),
         b_total=sum(bookings.values()), b_pending=bookings.get("pending", 0),
         b_confirmed=bookings.get("confirmed", 0), b_rejected=bookings.get("rejected", 0),
         b_cancelled=bookings.get("cancelled", 0),

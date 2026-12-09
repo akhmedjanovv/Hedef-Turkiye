@@ -28,8 +28,12 @@ DEFAULT_DISTRICTS = (
 MAX_OTHER_TEXT = 200
 # Who the place is for: clients pick one, each property lists the ones it suits.
 AUDIENCES = ("student", "family", "other")
+AUDIENCE_EMOJI = {"student": "🎓", "family": "👨‍👩‍👧", "other": "✍️"}
 # A client asking the same question again within this time doesn't re-notify admins.
 PRICE_REQUEST_COOLDOWN = 5 * 60
+# Admin «📊 Сўровлар»: periods of the summary (days back, None = everything) and list page size.
+LEAD_PERIODS = {"today": 1, "7": 7, "30": 30, "all": None}
+LEADS_PAGE_SIZE = 10
 
 # Transfers
 AIRPORTS = {

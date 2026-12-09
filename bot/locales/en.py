@@ -6,7 +6,7 @@ STRINGS: dict[str, str] = {
         "Hello, <b>{name}</b>! 👋\n\n"
         "Welcome to <b>{brand}</b>!\n\n"
         "Here you can:\n"
-        "🏨 browse hostels and 6–12 month apartments in Istanbul,\n"
+        "🏨 request a hostel or a 6–12 month apartment in Istanbul,\n"
         "🚖 order an airport pickup or drop-off transfer,\n"
         "ℹ️ get useful tips about the city.\n\n"
         "Choose a section from the menu below 👇"
@@ -24,7 +24,8 @@ STRINGS: dict[str, str] = {
     "error": "⚠️ An unexpected error occurred. Please try again a bit later.",
     "help": (
         "ℹ️ <b>How to use the bot</b>\n\n"
-        "🏨 <b>Stays</b> — hostels and 6–12 month apartments; ask the admin for prices\n"
+        "🏨 <b>Stays</b> — a hostel or a 6–12 month apartment: choose the type, the district and who it's for, "
+        "and the admin will contact you\n"
         "🚖 <b>Transfer</b> — airport pickup and drop-off\n"
         "📋 <b>My orders</b> — booking status and cancellation\n"
         "ℹ️ <b>Useful info</b> — tips about Istanbul\n"
@@ -77,7 +78,7 @@ STRINGS: dict[str, str] = {
         "We'll reply here with the price soon. Any other questions? Just write here.\n\n"
         "When you're done, tap «🏠 Main menu»."
     ),
-    "booking_off": "Booking in the bot is closed for now. Use «💰 Ask the price» to ask about prices and availability.",
+    "booking_off": "Booking in the bot is closed for now. Send a request in «🏨 Stays» — the admin will contact you.",
     "stays_choose_audience": "👥 Who is the place for?",
     "aud_student": "🎓 Student",
     "aud_family": "👨‍👩‍👧 Family",
@@ -93,11 +94,14 @@ STRINGS: dict[str, str] = {
         "Send a request — the admin will find an option for you and reply here."
     ),
     "btn_request_place": "📩 Send a request",
-    "place_request_sent": (
-        "✅ Your request has been sent to the admin.\n\n"
-        "We'll reply here soon. Any other questions? Just write here.\n\n"
-        "When you're done, tap «🏠 Main menu»."
+    "lead_sent": (
+        "📩 <b>Your request has been sent to the admin!</b>\n\n"
+        "{kind} · 📍 {district}\n{audience}\n"
+        "👨‍💼 The admin will contact you soon.\n{hint}"
     ),
+    "lead_hint": "💬 Any questions? Write here and we'll pass them on to the admin.",
+    "lead_hint_button": "💬 Any questions? Write here, or tap «✍️ Write to the admin» to message them directly.",
+    "btn_write_admin": "✍️ Write to the admin",
     "card_prices": "💰 <b>Prices (per night):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
     "no_photos": "No photos have been added for this place yet",
@@ -269,9 +273,9 @@ STRINGS: dict[str, str] = {
         "💰 <b>Price request</b>\n{emoji} {name} · 📍 {district}\n{audience}{client}\n\n"
         "<i>To answer, use «Reply» on this message.</i>"
     ),
-    "adm_place_request": (
-        "📩 <b>Place request</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
-        "<i>To answer, use «Reply» on this message.</i>"
+    "adm_lead": (
+        "📩 <b>New request #{id}</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
+        "<i>To answer, use «Reply» on this message, or tap the client's name and write to them directly.</i>"
     ),
     "adm_btn_edit_aud": "👥 For whom",
     "adm_choose_audience": "👥 Who is this place for? Tap to tick or untick.",
@@ -379,14 +383,28 @@ STRINGS: dict[str, str] = {
     ),
     # -------------------------------------------------------------- admin panel
     "adm_title": "⚙️ <b>Admin panel</b>\n\nChoose a section:",
-    "adm_btn_stats": "📊 Statistics",
+    "adm_btn_stats": "📈 Statistics",
     "adm_btn_pending": "🆕 New orders ({n})",
     "adm_btn_upcoming": "📅 Next 7 days",
     "adm_btn_props": "🏨 Properties",
     "adm_btn_prices": "🚖 Transfer prices",
     "adm_btn_broadcast": "📢 Broadcast",
+    "adm_btn_leads": "📊 Requests (today +{n})",
+    # ------------------------------------------------------ admin: requests
+    "adm_leads_title": "📊 <b>Requests</b> · {period}",
+    "adm_leads_empty": "No requests in this period.",
+    "adm_leads_total": "Total: <b>{n}</b>",
+    "adm_leads_by_district": "<b>By district:</b>",
+    "adm_leads_period_today": "Today",
+    "adm_leads_period_7": "7 days",
+    "adm_leads_period_30": "30 days",
+    "adm_leads_period_all": "All time",
+    "adm_btn_recent_leads": "🕓 Latest requests",
+    "adm_recent_leads_title": "🕓 <b>Latest requests</b>",
+    "adm_recent_leads_empty": "No requests yet.",
+    "adm_lead_number": "#{id}",
     "adm_stats": (
-        "📊 <b>Statistics</b>\n\n"
+        "📈 <b>Statistics</b>\n\n"
         "👥 Users: <b>{users}</b> (today +{users_today})\n\n"
         "🏨 Bookings: <b>{b_total}</b>\n"
         "🕓 {b_pending} · ✅ {b_confirmed} · 🚫 {b_rejected} · ❌ {b_cancelled}\n\n"
@@ -487,7 +505,7 @@ STRINGS: dict[str, str] = {
     "adm_prop_created": (
         "✅ Property created! Now add room or bed types — without them the property is hidden from clients."
     ),
-    "adm_prop_created_visible": "✅ The property is created and already visible to clients!",
+    "adm_prop_ready": "✅ The property is created!",
     "adm_btn_add_room": "➕ Add room",
     "adm_rooms_title": "🛏 <b>{name}</b> — rooms\n\nPrices are per night. «×» is the number of such rooms or beds.",
     "adm_rooms_empty": "No rooms yet.",

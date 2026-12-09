@@ -2,7 +2,9 @@
 
 from aiogram import Router
 
-from bot.handlers.admin import broadcast, catalog, moderation, panel, prices
+from bot.handlers.admin import broadcast, catalog, leads, moderation, panel, prices
 
 router = Router(name="admin")
-router.include_routers(moderation.router, panel.router, catalog.router, prices.router, broadcast.router)
+router.include_routers(
+    moderation.router, panel.router, leads.router, catalog.router, prices.router, broadcast.router
+)

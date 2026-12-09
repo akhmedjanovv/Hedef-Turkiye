@@ -1,8 +1,9 @@
-"""🏨 Accommodation: hostel or apartment → district → who is it for → property cards.
+"""🏨 Accommodation: hostel or apartment → district → who is it for → request to the admin.
 
-Clients ask the admin for prices with «💰 Нархини билиш», or send a request when a
-district has no suitable place. The booking flow below (room type → dates → guests →
-contact details) is kept for later and works only when BOOKING_ENABLED=1.
+As soon as the client says who the place is for, the request («Квартира · Fatih · Оила»)
+goes to the admins and is saved for «📊 Сўровлар»; the admin talks to the client about the
+rest. With BOOKING_ENABLED=1 the client sees property cards instead and books in the bot
+(room type → dates → guests → contact details).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
+from aiogram.types import User as TgUser
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.callbacks import (
@@ -99,7 +101,7 @@ async def show_districts(
     groups = await districts(db, kind, require_rooms=settings.booking_enabled, configured=settings.districts)
     builder = InlineKeyboardBuilder()
     for group in groups:
-        count = f" ({len(group.properties)})" if group.properties else ""
+        count = f" ({len(group.properties)})" if group.properties and settings.booking_enabled else ""
         builder.button(
             text=f"📍 {district_title(group, lang)}{count}", callback_data=DistrictCB(kind=kind, d=group.key)
         )
@@ -138,7 +140,7 @@ async def show_audiences(
     await _send(message, text, builder.as_markup(), edit=edit)
 
 
-# ------------------------------------------- step 4: the cards that suit them
+# ------------------------- step 4: the request goes to the admins (or the cards when booking is on)
 
 
 async def show_property(
@@ -252,9 +254,27 @@ async def on_district(
     await show_audiences(cb.message, db, lang, settings, callback_data.kind, callback_data.d)
 
 
+async def _choose(
+    message: Message, state: FSMContext, db: Database, lang: str, settings: Settings, bot: Bot, client: TgUser,
+    kind: str, key: str, audience: str, note: str | None, *, edit: bool,
+) -> None:
+    """Kind, district and «who is it for» are known: the request goes to the admins (or the cards open)."""
+    if settings.booking_enabled:
+        await show_property(message, db, lang, settings, kind, key, audience, 0, edit=edit)
+        return
+    group = await _find_district(db, settings, kind, key)
+    if group is None:  # the district was removed meanwhile
+        await show_districts(message, db, lang, settings, kind, edit=edit)
+        return
+    await support.send_lead(
+        message, state, lang, db, settings, bot, client, kind, group.name, audience, note, edit=edit
+    )
+
+
 @router.callback_query(AudienceCB.filter())
 async def on_audience(
-    cb: CallbackQuery, callback_data: AudienceCB, state: FSMContext, db: Database, lang: str, settings: Settings
+    cb: CallbackQuery, callback_data: AudienceCB, state: FSMContext, db: Database, lang: str, settings: Settings,
+    bot: Bot,
 ) -> None:
     await cb.answer()
     if callback_data.kind not in PROPERTY_KINDS or callback_data.a not in AUDIENCES:
@@ -265,14 +285,15 @@ async def on_audience(
         await state.update_data(other_kind=callback_data.kind, other_district=callback_data.d)
         await cb.message.answer(t(lang, "ask_other_text"), reply_markup=cancel_kb(lang))
         return
-    await show_property(
-        cb.message, db, lang, settings, callback_data.kind, callback_data.d, callback_data.a, 0, edit=True
+    await _choose(
+        cb.message, state, db, lang, settings, bot, cb.from_user, callback_data.kind, callback_data.d,
+        callback_data.a, None, edit=True,
     )
 
 
 @router.message(StayStates.other_text, F.text)
 async def on_other_text(
-    message: Message, state: FSMContext, db: Database, lang: str, settings: Settings, is_admin: bool
+    message: Message, state: FSMContext, db: Database, lang: str, settings: Settings, bot: Bot, is_admin: bool
 ) -> None:
     text = " ".join(message.text.split())
     if not 2 <= len(text) <= MAX_OTHER_TEXT:
@@ -281,12 +302,12 @@ async def on_other_text(
     data = await state.get_data()
     kind, key = data.get("other_kind"), data.get("other_district")
     await state.set_state(None)
-    await state.update_data(other_text=text)  # goes with the client's price or place request
+    await state.update_data(other_text=text)  # booking mode: goes with a later «📩 Сўров юбориш»
     await message.answer(t(lang, "other_text_saved", text=esc(text)), reply_markup=main_menu_kb(lang, is_admin))
     if kind not in PROPERTY_KINDS or not key:
         await open_catalog(message, lang)
         return
-    await show_property(message, db, lang, settings, kind, key, "other", 0, edit=False)
+    await _choose(message, state, db, lang, settings, bot, message.from_user, kind, key, "other", text, edit=False)
 
 
 @router.message(StayStates.other_text)
@@ -362,15 +383,16 @@ async def on_place_request(
     cb: CallbackQuery, callback_data: PlaceReqCB, state: FSMContext, db: Database, lang: str, settings: Settings,
     bot: Bot,
 ) -> None:
+    """«📩 Сўров юбориш» under «no suitable place in this district» (booking mode)."""
     group = await _find_district(db, settings, callback_data.kind, callback_data.d)
     if group is None or callback_data.a not in AUDIENCES:
         await cb.answer(t(lang, "expired"), show_alert=True)
         return
     await cb.answer()
     note = (await state.get_data()).get("other_text") if callback_data.a == "other" else None
-    await support.request_place(
-        cb.message, state, lang, db, settings, bot, callback_data.kind, group.name, callback_data.a, cb.from_user,
-        note,
+    await support.send_lead(
+        cb.message, state, lang, db, settings, bot, cb.from_user, callback_data.kind, group.name, callback_data.a,
+        note, edit=True,
     )
 
 

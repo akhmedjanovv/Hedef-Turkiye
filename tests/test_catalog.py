@@ -1,21 +1,25 @@
-"""Catalogue mode, the default: hostel / apartment → district → who is it for → cards → ask the price."""
+"""The 🏨 section by default: hostel / apartment → district → who is it for → the request goes to the admin.
+
+Also: «📊 Сўровлар» in the admin panel, and the cards that open instead when booking is on.
+"""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
-from aiogram.methods import CopyMessage, ForwardMessage, SendMessage
+from aiogram.methods import CopyMessage, EditMessageText, ForwardMessage, SendMessage
 from aiogram.types import InlineKeyboardMarkup
 
-from bot.callbacks import AdmCB, AudienceCB, DistrictCB, KindCB, PlaceReqCB, PropActCB, RoomCB, SupportCB
+from bot.callbacks import AdmCB, AudienceCB, DistrictCB, KindCB, PlaceReqCB, PriceCB, PropActCB, RoomCB, SupportCB
 from bot.config import _districts
 from bot.constants import DEFAULT_DISTRICTS
 from bot.db import SCHEMA, Database
 from bot.i18n import t
-from bot.services.catalog import district_key
-from tests.conftest import ADMIN, CLIENT, _telegram, make_settings
+from bot.services.catalog import district_key, districts
+from tests.conftest import ADMIN, CLIENT, CLIENT2, _telegram, make_settings
 from tests.telegram_mock import alerts, reply_keyboard, sent_texts
-from tests.test_flows import open_cards, start
+from tests.test_flows import choose_place, start
 
 UZ = "uz_cyrl"
 FATIH, ZEYTINBURNU, BAYRAMPASA = (district_key(name) for name in ("Fatih", "Zeytinburnu", "Bayrampaşa"))
@@ -33,108 +37,124 @@ def last_notification(tg, chat_id: int, marker: str):
     return next(m for m in reversed(tg.session.chat(chat_id)) if marker in (m.text or ""))
 
 
-async def test_kind_district_audience_then_cards_without_prices(tg_catalog):
+def lead_numbers(text: str) -> list[int]:
+    return [int(number) for number in re.findall(r"№(\d+)", text)]
+
+
+# ------------------------------------------------------------ the client side
+
+
+async def test_kind_district_and_who_send_the_request_to_the_admin(tg_catalog):
     tg = tg_catalog
+    db = tg.dp["db"]
+    await start(tg, ADMIN)
     await start(tg, CLIENT)
     await tg.send(CLIENT, t(UZ, "btn_stays"))
     assert tg.button_texts(CLIENT) == ["🛏 Ҳостел", "🏢 Квартира (6–12 ой)"]
 
     await tg.press(CLIENT, data=KindCB(kind="apartment"))
     assert t(UZ, "stays_choose_district") in tg.session.last(CLIENT).text
-    assert tg.button_texts(CLIENT) == ["📍 Fatih (1)", "📍 Zeytinburnu (1)", "📍 Bayrampaşa", t(UZ, "btn_back")]
-
+    # No «(1)» counts: the client doesn't see the places, the admin offers them.
+    assert tg.button_texts(CLIENT) == ["📍 Fatih", "📍 Zeytinburnu", "📍 Bayrampaşa", t(UZ, "btn_back")]
     await tg.press(CLIENT, data=DistrictCB(kind="apartment", d=ZEYTINBURNU))
     assert t(UZ, "stays_choose_audience") in tg.session.last(CLIENT).text
     assert tg.button_texts(CLIENT) == ["🎓 Студент", "👨‍👩‍👧 Оила", "✍️ Бошқа", t(UZ, "btn_back")]
-
-    await tg.press(CLIENT, data=AudienceCB(kind="apartment", d=ZEYTINBURNU, a="family"))
-    card = tg.session.last(CLIENT).text
-    assert "Zeytinburnu Studio" in card and "6–12 ойлик ижарага" in card
-    assert "$" not in card  # prices come from the admin
-    buttons = tg.button_texts(CLIENT)
-    assert t(UZ, "btn_price") in buttons and t(UZ, "btn_book") not in buttons
-
-    await tg.press(CLIENT, text=t(UZ, "btn_back"))
-    assert t(UZ, "stays_choose_audience") in tg.session.last(CLIENT).text
     await tg.press(CLIENT, text=t(UZ, "btn_back"))
     assert t(UZ, "stays_choose_district") in tg.session.last(CLIENT).text
-    await tg.press(CLIENT, text=t(UZ, "btn_back"))
+    await tg.press(CLIENT, data=DistrictCB(kind="apartment", d=ZEYTINBURNU))
+
+    requests = await tg.press(CLIENT, data=AudienceCB(kind="apartment", d=ZEYTINBURNU, a="family"))
+    [notification] = sent_texts(requests, ADMIN)
+    assert "Янги сўров №1" in notification and "🏢 Квартира (6–12 ой) · 📍 Zeytinburnu" in notification
+    assert "👨‍👩‍👧 Оила" in notification
+    assert f'<a href="tg://user?id={CLIENT}">Ali</a> @user{CLIENT}' in notification
+    # The question turns into the confirmation; no property cards.
+    assert any(isinstance(m, EditMessageText) for m in requests)
+    confirmation = tg.session.last(CLIENT)
+    assert confirmation.text == t(
+        UZ, "lead_sent", kind="🏢 Квартира (6–12 ой)", district="Zeytinburnu", audience="👨‍👩‍👧 Оила\n",
+        hint=t(UZ, "lead_hint_button"),
+    )
+    [button] = confirmation.buttons()
+    assert (button.text, button.url) == (t(UZ, "btn_write_admin"), "https://t.me/hedef_manager")
+    [lead] = await db.list_leads(limit=10)
+    assert (lead.user_id, lead.kind, lead.district, lead.audience, lead.note) == (
+        CLIENT, "apartment", "Zeytinburnu", "family", None
+    )
+
+    # Whatever the client writes next reaches the admin; the admin's «Reply» comes back.
+    requests = await tg.send(CLIENT, "Бюджет 600$ гача")
+    assert any(isinstance(m, ForwardMessage) and m.chat_id == ADMIN for m in requests)
+    requests = await tg.send(ADMIN, "2+1 бор, 650$", reply_to=last_notification(tg, ADMIN, "Янги сўров"))
+    assert t(UZ, "support_reply_header") in sent_texts(requests, CLIENT)
+    assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
+    # Any menu button leaves the chat with the admin.
+    await tg.send(CLIENT, t(UZ, "btn_stays"))
     assert tg.button_texts(CLIENT) == ["🛏 Ҳостел", "🏢 Квартира (6–12 ой)"]
 
 
-async def test_cards_are_filtered_by_who_the_place_is_for(tg_catalog):
+async def test_other_asks_the_client_to_write_and_the_text_goes_to_the_admin(tg_catalog):
     tg = tg_catalog
     db = tg.dp["db"]
-    laleli, sultanahmet = await db.list_properties("hostel")
-    await db.update_property(laleli.id, audience={"student"})
-    await db.update_property(sultanahmet.id, audience={"family"})
-    await start(tg, CLIENT)
-
-    await open_cards(tg, CLIENT, "hostel", "Fatih", "student")
-    assert "Hedef Hostel Laleli" in tg.session.last(CLIENT).text
-    assert "1 / 2" not in tg.button_texts(CLIENT)
-    await open_cards(tg, CLIENT, "hostel", "Fatih", "family")
-    assert "Hedef Hostel Sultanahmet" in tg.session.last(CLIENT).text
-    await open_cards(tg, CLIENT, "hostel", "Fatih", "other")
-    assert t(UZ, "stays_no_match") in tg.session.last(CLIENT).text
-    assert tg.button_texts(CLIENT) == [t(UZ, "btn_request_place"), t(UZ, "btn_back")]
-
-
-async def test_place_request_from_a_district_without_places(tg_catalog):
-    tg = tg_catalog
-    await start(tg, ADMIN)
-    await start(tg, CLIENT)
-    await open_cards(tg, CLIENT, "apartment", "Bayrampaşa", "family")
-    assert t(UZ, "stays_no_match") in tg.session.last(CLIENT).text
-
-    requests = await tg.press(CLIENT, data=PlaceReqCB(kind="apartment", d=BAYRAMPASA, a="family"))
-    [request] = sent_texts(requests, ADMIN)
-    assert "Жой сўрови" in request and "Квартира (6–12 ой)" in request
-    assert "Bayrampaşa" in request and "👨‍👩‍👧 Оила" in request
-    assert t(UZ, "place_request_sent") in sent_texts(requests, CLIENT)
-    requests = await tg.press(CLIENT, data=PlaceReqCB(kind="apartment", d=BAYRAMPASA, a="family"))
-    assert not sent_texts(requests, ADMIN)  # no second notification for the same request
-
-    requests = await tg.send(ADMIN, "Bayrampaşa'да 2+1 бор, 700$", reply_to=last_notification(tg, ADMIN, "Жой сўрови"))
-    assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
-
-
-async def test_price_request_says_who_asks_and_the_reply_comes_back(tg_catalog):
-    tg = tg_catalog
     await start(tg, ADMIN)
     await start(tg, CLIENT, lang="ru")
     await tg.send(CLIENT, t("ru", "btn_stays"))
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
     await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
-    await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="student"))
+    requests = await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="other"))
+    assert sent_texts(requests) == [t("ru", "ask_other_text")]
+    assert reply_keyboard(requests) == [t("ru", "btn_cancel")]
+    requests = await tg.send(CLIENT, "x")
+    assert sent_texts(requests) == [t("ru", "bad_other_text")]
 
-    requests = await tg.press(CLIENT, text=t("ru", "btn_price"))
-    [request] = sent_texts(requests, ADMIN)
-    assert "Нарх сўрови" in request and "Hedef Hostel Laleli" in request and "🎓 Студент" in request
-    assert any("Hedef Hostel Laleli" in text for text in sent_texts(requests, CLIENT))
-    assert reply_keyboard(requests) == [t("ru", "btn_main_menu")]
-    requests = await tg.press(CLIENT, text=t("ru", "btn_price"))
-    assert not sent_texts(requests, ADMIN)  # a second tap right away doesn't disturb the admins
-
-    requests = await tg.send(ADMIN, "1 ой — 250$", reply_to=last_notification(tg, ADMIN, "Нарх сўрови"))
-    assert t("ru", "support_reply_header") in sent_texts(requests, CLIENT)
-    assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
-    requests = await tg.send(CLIENT, "А с завтраком?")
-    assert any(isinstance(m, ForwardMessage) and m.chat_id == ADMIN for m in requests)
-    requests = await tg.send(CLIENT, t("ru", "btn_main_menu"))
-    assert sent_texts(requests) == [t("ru", "cancelled")]
+    requests = await tg.send(CLIENT, "2 нафар  ишчи, 3 ойга")
+    saved, confirmation = sent_texts(requests, CLIENT)
+    assert saved == t("ru", "other_text_saved", text="2 нафар ишчи, 3 ойга")
+    assert t("ru", "btn_stays") in reply_keyboard(requests)  # the main menu is back
+    assert "🛏 Хостел · 📍 Fatih\n✍️ Другое: «2 нафар ишчи, 3 ойга»" in confirmation
+    assert t("ru", "btn_write_admin") in tg.button_texts(CLIENT)
+    [request] = sent_texts(requests, ADMIN)  # the admin reads it in their own language
+    assert "🛏 Ҳостел · 📍 Fatih\n✍️ Бошқа: «2 нафар ишчи, 3 ойга»" in request
+    [lead] = await db.list_leads(limit=10)
+    assert (lead.audience, lead.note) == ("other", "2 нафар ишчи, 3 ойга")
 
 
-async def test_places_without_rooms_are_listed_and_grouped_by_district(tg_catalog):
+async def test_the_same_request_right_away_does_not_disturb_the_admin_again(tg_catalog):
     tg = tg_catalog
-    await tg.dp["db"].create_property(kind="hostel", name="New Fatih Hostel", district="  fatih ")
+    db = tg.dp["db"]
+    await start(tg, ADMIN)
+    await start(tg, CLIENT)
+    requests = await choose_place(tg, CLIENT, "hostel", "Fatih", "student")
+    assert len(sent_texts(requests, ADMIN)) == 1
+    requests = await choose_place(tg, CLIENT, "hostel", "Fatih", "student")
+    assert not sent_texts(requests, ADMIN)
+    assert t(UZ, "lead_hint_button") in tg.session.last(CLIENT).text  # the client is still answered
+    requests = await choose_place(tg, CLIENT, "hostel", "Fatih", "family")  # a different request
+    assert len(sent_texts(requests, ADMIN)) == 1
+    assert [lead.audience for lead in await db.list_leads(limit=10)] == ["family", "student"]
+
+
+async def test_without_the_admin_username_there_is_no_write_button(seeded_db):
+    tg = await _telegram(seeded_db, make_settings(booking_enabled=False, contact_telegram=""))
+    try:
+        await start(tg, ADMIN)
+        await start(tg, CLIENT)
+        await choose_place(tg, CLIENT, "apartment", "Bayrampaşa", "student")
+        confirmation = tg.session.last(CLIENT)
+        assert t(UZ, "lead_hint") in confirmation.text and not confirmation.buttons()
+    finally:
+        tg.close()
+
+
+async def test_districts_of_places_outside_the_list_are_added(tg_catalog):
+    tg = tg_catalog
+    db = tg.dp["db"]
+    await db.create_property(kind="hostel", name="New Fatih Hostel", district="  fatih ")
+    await db.create_property(kind="hostel", name="Sarıyer Hostel", district="Sarıyer")
     await start(tg, CLIENT)
     await tg.send(CLIENT, t(UZ, "btn_stays"))
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
-    assert tg.button_texts(CLIENT)[0] == "📍 Fatih (3)"
-    await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
-    await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="family"))
-    assert "1 / 3" in tg.button_texts(CLIENT)
+    assert tg.button_texts(CLIENT) == ["📍 Fatih", "📍 Zeytinburnu", "📍 Bayrampaşa", "📍 Sarıyer", t(UZ, "btn_back")]
 
 
 async def test_without_any_districts_the_section_offers_to_write_to_the_admin(seeded_db):
@@ -153,6 +173,23 @@ async def test_without_any_districts_the_section_offers_to_write_to_the_admin(se
         tg.close()
 
 
+async def test_the_default_list_has_the_15_districts_from_the_survey(seeded_db):
+    assert len(DEFAULT_DISTRICTS) == 15 and DEFAULT_DISTRICTS[:3] == ("Fatih", "Zeytinburnu", "Bayrampaşa")
+    tg = await _telegram(seeded_db, make_settings(booking_enabled=False, districts=DEFAULT_DISTRICTS))
+    try:
+        await start(tg, CLIENT)
+        await tg.send(CLIENT, t(UZ, "btn_stays"))
+        await tg.press(CLIENT, data=KindCB(kind="hostel"))
+        message = tg.session.last(CLIENT)
+        rows = [[button.text for button in row] for row in message.markup.inline_keyboard]
+        assert rows[0] == ["📍 Fatih", "📍 Zeytinburnu"]  # two per row when there are many
+        assert rows[-1] == [t(UZ, "btn_back")]
+        assert sum(len(row) for row in rows[:-1]) == 15
+        assert "📍 Başakşehir" in rows[-2]
+    finally:
+        tg.close()
+
+
 async def test_old_buttons_are_handled_after_the_update(tg_catalog):
     tg = tg_catalog
     db = tg.dp["db"]
@@ -165,14 +202,130 @@ async def test_old_buttons_are_handled_after_the_update(tg_catalog):
     assert alerts(requests) == [t(UZ, "booking_off")]
     requests = await tg.press_raw(CLIENT, RoomCB(rid=room.id).pack(), old_message)
     assert alerts(requests) == [t(UZ, "booking_off")]
-    # Buttons of earlier menus: the removed «house» type, old carousels and the old price button.
+    # Buttons of earlier menus: the removed «house» type and old carousels.
     requests = await tg.press_raw(CLIENT, KindCB(kind="house").pack(), old_message)
     assert t(UZ, "stays_choose_kind") in sent_texts(requests)
     for stale in ("prop:hostel:1", f"card:hostel:{FATIH}:1"):
         requests = await tg.press_raw(CLIENT, stale, tg.session.last(CLIENT))
         assert alerts(requests) == [t(UZ, "expired")]
+    # Price buttons on cards sent before the request flow still reach the admin.
+    requests = await tg.press_raw(CLIENT, PriceCB(pid=prop.id, a="student").pack(), tg.session.last(CLIENT))
+    [request] = sent_texts(requests, ADMIN)
+    assert "Нарх сўрови" in request and prop.name in request and "🎓 Студент" in request
+    assert t(UZ, "price_request_sent", name=prop.name) in sent_texts(requests, CLIENT)
+    requests = await tg.send(ADMIN, "1 ой — 250$", reply_to=last_notification(tg, ADMIN, "Нарх сўрови"))
+    assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
     requests = await tg.press_raw(CLIENT, PropActCB(act="price", pid=prop.id).pack(), tg.session.last(CLIENT))
     assert any(prop.name in text for text in sent_texts(requests, ADMIN))
+    # «📩 Сўров юбориш» under an old «no suitable place» message becomes a request.
+    requests = await tg.press_raw(
+        CLIENT, PlaceReqCB(kind="apartment", d=BAYRAMPASA, a="family").pack(), tg.session.last(CLIENT)
+    )
+    assert any("Янги сўров" in text for text in sent_texts(requests, ADMIN))
+    assert await db.count_leads() == 1
+
+
+# ------------------------------------------------------- booking mode: cards
+
+
+async def test_with_booking_on_the_client_sees_the_places_that_suit_them(tg):
+    db = tg.dp["db"]
+    laleli, sultanahmet = await db.list_properties("hostel")
+    await db.update_property(laleli.id, audience={"student"})
+    await db.update_property(sultanahmet.id, audience={"family"})
+    await start(tg, ADMIN)
+    await start(tg, CLIENT)
+    await tg.send(CLIENT, t(UZ, "btn_stays"))
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    assert tg.button_texts(CLIENT)[0] == "📍 Fatih (2)"  # how many places there are to book
+
+    requests = await choose_place(tg, CLIENT, "hostel", "Fatih", "student")
+    assert "Hedef Hostel Laleli" in tg.session.last(CLIENT).text
+    assert "1 / 2" not in tg.button_texts(CLIENT)
+    assert not sent_texts(requests, ADMIN)  # the client books in the bot instead
+    await choose_place(tg, CLIENT, "hostel", "Fatih", "family")
+    assert "Hedef Hostel Sultanahmet" in tg.session.last(CLIENT).text
+
+    await choose_place(tg, CLIENT, "hostel", "Fatih", "other", note="Турист, 1 ҳафтага")
+    assert t(UZ, "stays_no_match") in tg.session.last(CLIENT).text
+    assert tg.button_texts(CLIENT) == [t(UZ, "btn_request_place"), t(UZ, "btn_back")]
+    requests = await tg.press(CLIENT, data=PlaceReqCB(kind="hostel", d=FATIH, a="other"))
+    [request] = sent_texts(requests, ADMIN)
+    assert "Янги сўров" in request and "✍️ Бошқа: «Турист, 1 ҳафтага»" in request and "Fatih" in request
+    assert t(UZ, "btn_write_admin") in tg.button_texts(CLIENT)
+
+
+# ------------------------------------------------- admin: «📊 Сўровлар»
+
+
+async def test_admin_sees_requests_sorted_by_district_and_who_asks(tg_catalog):
+    tg = tg_catalog
+    db = tg.dp["db"]
+    await start(tg, ADMIN)
+    await start(tg, CLIENT)
+    await db.create_lead(CLIENT, "apartment", "Fatih", "family")
+    await db.create_lead(CLIENT2, "hostel", "Fatih", "student")
+    await db.create_lead(CLIENT2, "hostel", "fatih", "student")  # the same district
+    await db.create_lead(CLIENT, "apartment", "Esenyurt", "other", "3 нафар <ишчи>")
+    old = await db.create_lead(CLIENT, "hostel", "Zeytinburnu", "student")
+    await db.conn.execute("UPDATE leads SET created_at = datetime('now', '-40 days') WHERE id = ?", (old,))
+    await db.conn.commit()
+
+    await tg.send(ADMIN, t(UZ, "btn_admin"))
+    assert tg.button_texts(ADMIN)[0] == t(UZ, "adm_btn_leads", n=4)  # first, with today's number
+    await tg.press(ADMIN, data=AdmCB(act="leads"))
+    summary = tg.session.last(ADMIN).text
+    assert "Жами: <b>5</b> та сўров" in summary
+    assert "🎓 Студент: <b>3</b> · 👨‍👩‍👧 Оила: <b>1</b> · ✍️ Бошқа: <b>1</b>" in summary
+    assert "🛏 Ҳостел: <b>3</b> · 🏢 Квартира: <b>2</b>" in summary
+    assert [line for line in summary.splitlines() if line.startswith("📍")] == [
+        "📍 <b>Fatih</b> — 3: 🎓 2 · 👨‍👩‍👧 1 (🛏 2 · 🏢 1)",
+        "📍 <b>Esenyurt</b> — 1: ✍️ 1 (🏢 1)",
+        "📍 <b>Zeytinburnu</b> — 1: 🎓 1 (🛏 1)",
+    ]
+    assert "✅ Ҳаммаси" in tg.button_texts(ADMIN)
+
+    await tg.press(ADMIN, text="Бугун")
+    summary = tg.session.last(ADMIN).text
+    assert "Жами: <b>4</b> та сўров" in summary and "Zeytinburnu" not in summary
+    assert "✅ Бугун" in tg.button_texts(ADMIN)
+
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_recent_leads"))
+    recent = tg.session.last(ADMIN).text
+    assert lead_numbers(recent) == [5, 4, 3, 2, 1]  # newest first
+    assert "✍️ Бошқа: «3 нафар &lt;ишчи&gt;»" in recent
+    assert f'<a href="tg://user?id={CLIENT}">Ali</a> @user{CLIENT}' in recent
+    await tg.press(ADMIN, text=t(UZ, "btn_back"))
+    assert "✅ Бугун" in tg.button_texts(ADMIN)  # back to the same period
+    await tg.press(ADMIN, text=t(UZ, "btn_back"))
+    assert t(UZ, "adm_title") == tg.session.last(ADMIN).text
+
+
+async def test_requests_list_is_split_into_pages(tg_catalog):
+    tg = tg_catalog
+    db = tg.dp["db"]
+    await start(tg, ADMIN)
+    await tg.send(ADMIN, t(UZ, "btn_admin"))
+    await tg.press(ADMIN, data=AdmCB(act="leads"))
+    assert t(UZ, "adm_leads_empty") in tg.session.last(ADMIN).text
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_recent_leads"))
+    assert t(UZ, "adm_recent_leads_empty") in tg.session.last(ADMIN).text
+
+    for _ in range(12):
+        await db.create_lead(CLIENT, "hostel", "Fatih", "student")
+    await tg.press(ADMIN, text=t(UZ, "btn_back"))
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_recent_leads"))
+    assert lead_numbers(tg.session.last(ADMIN).text) == list(range(12, 2, -1))
+    assert "1 / 2" in tg.button_texts(ADMIN)
+    await tg.press(ADMIN, text="▶️")
+    assert lead_numbers(tg.session.last(ADMIN).text) == [2, 1]
+    # Clients can't open it.
+    await start(tg, CLIENT)
+    requests = await tg.press_raw(CLIENT, AdmCB(act="leads").pack(), tg.session.last(CLIENT))
+    assert alerts(requests) == [t(UZ, "expired")]
+
+
+# ------------------------------------------------------- admin: properties
 
 
 async def test_admin_adds_a_place_without_rooms_in_a_chosen_district(tg_catalog):
@@ -193,15 +346,12 @@ async def test_admin_adds_a_place_without_rooms_in_a_chosen_district(tg_catalog)
     [prop] = [p for p in await db.list_properties(include_inactive=True) if p.name == "Bayrampaşa 2+1"]
     await tg.press(ADMIN, data=AdmCB(act="photos_done", id=prop.id))
     requests = await tg.press(ADMIN, data=AdmCB(act="loc_skip", id=prop.id))
-    assert t(UZ, "adm_prop_created_visible") in sent_texts(requests)
+    assert t(UZ, "adm_prop_ready") in sent_texts(requests)
     buttons = inline_buttons(requests)
     assert t(UZ, "adm_btn_edit_aud") in buttons and t(UZ, "adm_btn_add_room") not in buttons
     assert not any(text.startswith("🛏 Хоналар") for text in buttons)  # rooms only matter for booking
-
-    await start(tg, CLIENT)
-    await tg.send(CLIENT, t(UZ, "btn_stays"))
-    await tg.press(CLIENT, data=KindCB(kind="apartment"))
-    assert "📍 Bayrampaşa (1)" in tg.button_texts(CLIENT)
+    prop = await db.get_property(prop.id)
+    assert (prop.district, prop.is_active) == ("Bayrampaşa", True)
 
 
 async def test_admin_sets_who_a_place_is_for(tg_catalog):
@@ -237,10 +387,11 @@ async def test_admin_moves_a_place_to_another_district(tg_catalog):
     assert reply_keyboard(requests)[:3] == ["Fatih", "Zeytinburnu", "Bayrampaşa"]
     await tg.send(ADMIN, "  fatih  ")
     assert (await db.get_property(studio.id)).district == "fatih"
-    await start(tg, CLIENT)
-    await tg.send(CLIENT, t(UZ, "btn_stays"))
-    await tg.press(CLIENT, data=KindCB(kind="apartment"))
-    assert tg.button_texts(CLIENT) == ["📍 Fatih (2)", "📍 Zeytinburnu", "📍 Bayrampaşa", t(UZ, "btn_back")]
+    groups = await districts(db, "apartment", require_rooms=False, configured=("Fatih", "Zeytinburnu"))
+    assert [(group.name, len(group.properties)) for group in groups] == [("Fatih", 2), ("Zeytinburnu", 0)]
+
+
+# ------------------------------------------------------------------ settings
 
 
 def test_districts_setting():
@@ -248,10 +399,11 @@ def test_districts_setting():
     assert _districts("") == DEFAULT_DISTRICTS
 
 
-async def test_database_from_an_older_version_gets_the_audience_column(tmp_path):
+async def test_database_from_an_older_version_is_brought_up_to_date(tmp_path):
     path = tmp_path / "old.db"
-    old_schema = SCHEMA.replace("    audience     TEXT NOT NULL DEFAULT 'student,family,other',\n", "")
-    assert old_schema != SCHEMA
+    old_schema = SCHEMA.split("CREATE TABLE IF NOT EXISTS leads")[0]
+    old_schema = old_schema.replace("    audience     TEXT NOT NULL DEFAULT 'student,family,other',\n", "")
+    assert "audience" not in old_schema
     with sqlite3.connect(path) as conn:
         conn.executescript(old_schema)
         conn.execute("INSERT INTO properties (kind, name) VALUES ('house', 'Old house')")
@@ -260,55 +412,7 @@ async def test_database_from_an_older_version_gets_the_audience_column(tmp_path)
     try:
         [prop] = await db.list_properties(include_inactive=True)
         assert prop.kind == "apartment" and prop.audience == {"student", "family", "other"}
+        await db.create_lead(CLIENT, "hostel", "Fatih", "student")  # the requests table was added
+        assert await db.count_leads() == 1
     finally:
         await db.close()
-
-
-async def test_other_asks_the_client_to_write_and_the_text_goes_to_the_admin(tg_catalog):
-    tg = tg_catalog
-    await start(tg, ADMIN)
-    await start(tg, CLIENT)
-    await tg.send(CLIENT, t(UZ, "btn_stays"))
-    await tg.press(CLIENT, data=KindCB(kind="hostel"))
-    await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
-    requests = await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="other"))
-    assert sent_texts(requests) == [t(UZ, "ask_other_text")]
-    assert reply_keyboard(requests) == [t(UZ, "btn_cancel")]
-    requests = await tg.send(CLIENT, "x")
-    assert sent_texts(requests) == [t(UZ, "bad_other_text")]
-
-    requests = await tg.send(CLIENT, "2 нафар  ишчи, 3 ойга")
-    assert t(UZ, "other_text_saved", text="2 нафар ишчи, 3 ойга") in sent_texts(requests)
-    assert t(UZ, "btn_stays") in reply_keyboard(requests)  # the main menu is back
-    assert "Hedef Hostel Laleli" in tg.session.last(CLIENT).text
-    requests = await tg.press(CLIENT, text=t(UZ, "btn_price"))
-    [request] = sent_texts(requests, ADMIN)
-    assert "✍️ Бошқа: «2 нафар ишчи, 3 ойга»" in request
-
-
-async def test_other_in_a_district_without_places_sends_the_text_with_the_request(tg_catalog):
-    tg = tg_catalog
-    await start(tg, ADMIN)
-    await start(tg, CLIENT)
-    await open_cards(tg, CLIENT, "apartment", "Bayrampaşa", "other", note="Турист, 1 ҳафтага")
-    assert t(UZ, "stays_no_match") in tg.session.last(CLIENT).text
-    requests = await tg.press(CLIENT, data=PlaceReqCB(kind="apartment", d=BAYRAMPASA, a="other"))
-    [request] = sent_texts(requests, ADMIN)
-    assert "✍️ Бошқа: «Турист, 1 ҳафтага»" in request and "Bayrampaşa" in request
-
-
-async def test_the_default_list_has_the_15_districts_from_the_survey(seeded_db):
-    assert len(DEFAULT_DISTRICTS) == 15 and DEFAULT_DISTRICTS[:3] == ("Fatih", "Zeytinburnu", "Bayrampaşa")
-    tg = await _telegram(seeded_db, make_settings(booking_enabled=False, districts=DEFAULT_DISTRICTS))
-    try:
-        await start(tg, CLIENT)
-        await tg.send(CLIENT, t(UZ, "btn_stays"))
-        await tg.press(CLIENT, data=KindCB(kind="hostel"))
-        message = tg.session.last(CLIENT)
-        rows = [[button.text for button in row] for row in message.markup.inline_keyboard]
-        assert rows[0] == ["📍 Fatih (2)", "📍 Zeytinburnu"]  # two per row when there are many
-        assert rows[-1] == [t(UZ, "btn_back")]
-        assert sum(len(row) for row in rows[:-1]) == 15
-        assert "📍 Başakşehir" in rows[-2]
-    finally:
-        tg.close()

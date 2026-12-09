@@ -15,7 +15,7 @@ from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message, ReactionTypeEmoji
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReactionTypeEmoji
 from aiogram.types import User as TgUser
 
 from bot.callbacks import SupportCB
@@ -25,6 +25,7 @@ from bot.db import Database, Property
 from bot.i18n import normalize_lang, t
 from bot.keyboards import support_kb
 from bot.services.catalog import kind_title
+from bot.services.messages import edit_or_send
 from bot.services.notify import admin_lang
 from bot.services.render import client_line
 from bot.states import SupportStates
@@ -42,7 +43,7 @@ reply_router = Router(name="support_reply")
 _recent_requests: dict[tuple[int, str], float] = {}
 
 
-def reset_price_requests() -> None:
+def reset_recent_requests() -> None:
     _recent_requests.clear()
 
 
@@ -54,37 +55,45 @@ async def start_support(cb: CallbackQuery, state: FSMContext, lang: str) -> None
     await cb.message.answer(t(lang, "support_intro"), reply_markup=support_kb(lang))
 
 
-async def _notify_and_open_chat(
-    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot, client: TgUser,
-    *, topic: str, render: Callable[[str], str], confirmation: str,
-) -> None:
-    """Send a request to the admins and let the client keep writing to them.
+def _is_repeat(client_id: int, topic: str) -> bool:
+    """The client already sent the same request a few minutes ago (e.g. a double tap)."""
+    asked_at = _recent_requests.get((client_id, topic))
+    return asked_at is not None and time.monotonic() - asked_at < PRICE_REQUEST_COOLDOWN
 
-    The admin answers by replying to the notification; the answer reaches the client in the bot.
-    A repeated tap on the same request within a few minutes doesn't notify the admins again.
+
+async def _notify_admins(
+    db: Database, settings: Settings, bot: Bot, client_id: int, render: Callable[[str], str]
+) -> bool:
+    """Send a client's request to the admins. The admin answers by replying to it.
+
+    Returns True if at least one admin got it.
     """
-    key = (client.id, topic)
-    asked_at = _recent_requests.get(key)
-    delivered = asked_at is not None and time.monotonic() - asked_at < PRICE_REQUEST_COOLDOWN
-    if not delivered:
-        for chat_id in settings.notification_targets():
-            text = render(await admin_lang(db, settings, chat_id))
-            try:
-                sent = await bot.send_message(chat_id, text)
-            except TelegramAPIError as error:
-                logger.warning("Cannot send a client request to %s: %s", chat_id, error)
-                continue
-            await db.add_support_link(chat_id, sent.message_id, client.id)
-            delivered = True
-        if delivered:
-            _recent_requests[key] = time.monotonic()
-    if not delivered:
-        await message.answer(t(lang, "support_unavailable"))
-        return
-    # Further messages from the client go to the same admins, without a second header.
+    delivered = False
+    for chat_id in settings.notification_targets():
+        text = render(await admin_lang(db, settings, chat_id))
+        try:
+            sent = await bot.send_message(chat_id, text)
+        except TelegramAPIError as error:
+            logger.warning("Cannot send a client request to %s: %s", chat_id, error)
+            continue
+        await db.add_support_link(chat_id, sent.message_id, client_id)
+        delivered = True
+    return delivered
+
+
+async def _open_chat(state: FSMContext) -> None:
+    """Whatever the client writes next goes to the same admins, without a second header."""
     await state.set_state(SupportStates.chatting)
     await state.update_data(header_sent=True)
-    await message.answer(confirmation, reply_markup=support_kb(lang))
+
+
+def write_admin_kb(lang: str, settings: Settings) -> InlineKeyboardMarkup | None:
+    """«✍️ Админга ёзиш»: opens the admin's own Telegram chat (CONTACT_TELEGRAM), if it is set."""
+    if not settings.telegram_url:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t(lang, "btn_write_admin"), url=settings.telegram_url)]
+    ])
 
 
 def _audience_line(audience: str | None, lang: str, note: str | None = None) -> str:
@@ -95,11 +104,52 @@ def _audience_line(audience: str | None, lang: str, note: str | None = None) -> 
     return f"{label}: «{esc(note)}»\n" if note else f"{label}\n"
 
 
+async def send_lead(
+    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
+    client: TgUser, kind: str, district: str, audience: str, note: str | None = None, *, edit: bool = False,
+) -> None:
+    """The client chose the kind, the district and who the place is for: tell the admins right away.
+
+    The request is saved for «📊 Сўровлар» in the admin panel. The client gets a confirmation
+    with «✍️ Админга ёзиш» and can keep writing here — the messages go to the admins.
+    """
+    topic = f"lead:{kind}:{district.casefold()}:{audience}:{note or ''}"
+    delivered = _is_repeat(client.id, topic)
+    if not delivered:
+        lead_id = await db.create_lead(client.id, kind, district, audience, note)
+
+        def render(admin_language: str) -> str:
+            return t(
+                admin_language, "adm_lead",
+                id=lead_id, kind=kind_title(kind, admin_language), district=esc(district or "—"),
+                audience=_audience_line(audience, admin_language, note),
+                client=client_line(client.id, client.full_name, client.username, admin_language),
+            )
+
+        delivered = await _notify_admins(db, settings, bot, client.id, render)
+        if delivered:
+            _recent_requests[(client.id, topic)] = time.monotonic()
+    if not delivered:  # still saved: the admins see it in «📊 Сўровлар»
+        await message.answer(t(lang, "support_unavailable"))
+        return
+    await _open_chat(state)
+    markup = write_admin_kb(lang, settings)
+    text = t(
+        lang, "lead_sent",
+        kind=kind_title(kind, lang), district=esc(district), audience=_audience_line(audience, lang, note),
+        hint=t(lang, "lead_hint_button" if markup else "lead_hint"),
+    )
+    if edit:
+        await edit_or_send(message, text, markup)
+    else:
+        await message.answer(text, reply_markup=markup)
+
+
 async def request_price(
     message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
     prop: Property, client: TgUser, audience: str | None = None, note: str | None = None,
 ) -> None:
-    """«💰 Нархини билиш» on a property card."""
+    """«💰 Нархини билиш» on a property card (cards from before the request flow)."""
     def render(admin_language: str) -> str:
         return t(
             admin_language, "adm_price_request",
@@ -108,29 +158,17 @@ async def request_price(
             client=client_line(client.id, client.full_name, client.username, admin_language),
         )
 
-    await _notify_and_open_chat(
-        message, state, lang, db, settings, bot, client, topic=f"price:{prop.id}:{audience}", render=render,
-        confirmation=t(lang, "price_request_sent", name=esc(prop.name)),
-    )
-
-
-async def request_place(
-    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
-    kind: str, district: str, audience: str, client: TgUser, note: str | None = None,
-) -> None:
-    """«📩 Сўров юбориш»: no suitable place in the district, the admin will look for one."""
-    def render(admin_language: str) -> str:
-        return t(
-            admin_language, "adm_place_request",
-            kind=kind_title(kind, admin_language), district=esc(district or "—"),
-            audience=_audience_line(audience, admin_language, note),
-            client=client_line(client.id, client.full_name, client.username, admin_language),
-        )
-
-    await _notify_and_open_chat(
-        message, state, lang, db, settings, bot, client, topic=f"place:{kind}:{district}:{audience}", render=render,
-        confirmation=t(lang, "place_request_sent"),
-    )
+    topic = f"price:{prop.id}:{audience}"
+    delivered = _is_repeat(client.id, topic)
+    if not delivered:
+        delivered = await _notify_admins(db, settings, bot, client.id, render)
+        if delivered:
+            _recent_requests[(client.id, topic)] = time.monotonic()
+    if not delivered:
+        await message.answer(t(lang, "support_unavailable"))
+        return
+    await _open_chat(state)
+    await message.answer(t(lang, "price_request_sent", name=esc(prop.name)), reply_markup=support_kb(lang))
 
 
 @router.message(SupportStates.chatting)
