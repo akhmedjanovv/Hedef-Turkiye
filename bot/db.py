@@ -16,7 +16,7 @@ from typing import Any
 
 import aiosqlite
 
-from bot.constants import ACTIVE_STATUSES, PROPERTY_KINDS
+from bot.constants import ACTIVE_STATUSES, AUDIENCES, PROPERTY_KINDS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS properties (
     is_active    INTEGER NOT NULL DEFAULT 1,
     is_deleted   INTEGER NOT NULL DEFAULT 0,
     sort_order   INTEGER NOT NULL DEFAULT 0,
+    audience     TEXT NOT NULL DEFAULT 'student,family,other',
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -125,6 +126,11 @@ def _json_dict(raw: str | None) -> dict[str, str]:
     return {str(k): str(v) for k, v in value.items() if v} if isinstance(value, dict) else {}
 
 
+def _audience(raw: str | None) -> frozenset[str]:
+    values = frozenset(part for part in (raw or "").split(",") if part in AUDIENCES)
+    return values or frozenset(AUDIENCES)
+
+
 def _json_list(raw: str | None) -> list[str]:
     try:
         value = json.loads(raw or "[]")
@@ -172,6 +178,7 @@ class Property:
     longitude: float | None
     is_active: bool
     sort_order: int
+    audience: frozenset[str] = frozenset(AUDIENCES)
 
     @property
     def has_location(self) -> bool:
@@ -191,6 +198,7 @@ class Property:
             longitude=row["longitude"],
             is_active=bool(row["is_active"]),
             sort_order=row["sort_order"],
+            audience=_audience(row["audience"]),
         )
 
 
@@ -338,7 +346,7 @@ LEFT JOIN users u ON u.id = tr.user_id
 """
 
 _PROPERTY_FIELDS = {"kind", "name", "district", "address", "description", "photos",
-                    "latitude", "longitude", "is_active", "sort_order"}
+                    "latitude", "longitude", "is_active", "sort_order", "audience"}
 _ROOM_FIELDS = {"name", "capacity", "quantity", "price", "is_active"}
 _BOOKABLE = (
     "EXISTS (SELECT 1 FROM rooms r WHERE r.property_id = p.id AND r.is_active = 1 AND r.is_deleted = 0)"
@@ -352,6 +360,8 @@ def _encode(fields: dict[str, Any]) -> dict[str, Any]:
             value = json.dumps({k: v for k, v in value.items() if v}, ensure_ascii=False)
         elif key == "photos":
             value = json.dumps(list(value), ensure_ascii=False)
+        elif key == "audience":
+            value = ",".join(item for item in AUDIENCES if item in value)
         elif isinstance(value, bool):
             value = int(value)
         encoded[key] = value
@@ -382,6 +392,11 @@ class Database:
 
     async def migrate(self) -> None:
         """Bring data written by older versions of the bot up to date."""
+        columns = {row["name"] for row in await self._all("PRAGMA table_info(properties)")}
+        if "audience" not in columns:  # added in the version with «who is it for»
+            await self._write(
+                "ALTER TABLE properties ADD COLUMN audience TEXT NOT NULL DEFAULT 'student,family,other'"
+            )
         # The separate «house» type was merged into apartments.
         await self._write(f"UPDATE properties SET kind = 'apartment' WHERE kind NOT IN {PROPERTY_KINDS}")
 

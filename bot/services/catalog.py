@@ -1,10 +1,12 @@
-"""Grouping properties by district for the client catalogue."""
+"""The client catalogue: kinds, districts and «who is it for» groups."""
 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from bot.constants import AUDIENCES, KIND_EMOJI
 from bot.db import Database, Property
 from bot.i18n import t
 
@@ -22,7 +24,7 @@ def normalize_district(name: str | None) -> str:
 
 
 def district_key(name: str | None) -> str:
-    """Short, stable id of a district for button data ('Laleli' and 'laleli' are the same)."""
+    """Short, stable id of a district for button data ('Fatih' and 'fatih' are the same)."""
     return hashlib.sha1(normalize_district(name).casefold().encode()).hexdigest()[:8]
 
 
@@ -30,21 +32,52 @@ def district_title(district: District, lang: str) -> str:
     return district.name or t(lang, "district_other")
 
 
-async def districts(db: Database, kind: str, *, require_rooms: bool) -> list[District]:
-    """Visible properties of one kind, grouped by district and sorted by district name."""
+def kind_title(kind: str, lang: str) -> str:
+    """'🛏 Ҳостел', '🏢 Квартира (6–12 ой)'."""
+    return f"{KIND_EMOJI.get(kind, '🏠')} {t(lang, f'kinds_{kind}')}"
+
+
+def audience_title(audience: str, lang: str) -> str:
+    return t(lang, f"aud_{audience}")
+
+
+def audience_list(audiences: Iterable[str], lang: str) -> str:
+    chosen = set(audiences)
+    return ", ".join(audience_title(audience, lang) for audience in AUDIENCES if audience in chosen)
+
+
+async def districts(
+    db: Database, kind: str, *, require_rooms: bool, configured: Iterable[str] = (), audience: str | None = None
+) -> list[District]:
+    """Districts with their visible properties of one kind.
+
+    The configured districts always come first, in their order, even without places yet;
+    any other district written on a property follows, if it has places.
+    With ``audience`` only the places that suit it are counted.
+    """
     groups: dict[str, District] = {}
+    for name in configured:
+        key = district_key(name)
+        groups.setdefault(key, District(key=key, name=normalize_district(name)))
+    extra: dict[str, District] = {}
     for prop in await db.list_properties(kind, bookable_only=require_rooms):
+        if audience is not None and audience not in prop.audience:
+            continue
         key = district_key(prop.district)
-        group = groups.setdefault(key, District(key=key, name=normalize_district(prop.district)))
+        group = groups.get(key) or extra.setdefault(key, District(key=key, name=normalize_district(prop.district)))
         group.properties.append(prop)
-    return sorted(groups.values(), key=lambda group: (not group.name, group.name.casefold()))
+    return [*groups.values(), *sorted(extra.values(), key=lambda group: (not group.name, group.name.casefold()))]
 
 
-async def known_districts(db: Database) -> list[str]:
-    """District names already in use — offered as buttons so admins spell them the same way."""
+async def known_districts(db: Database, configured: Iterable[str] = ()) -> list[str]:
+    """District names to offer the admin: the configured ones first, then others already in use."""
     names: dict[str, str] = {}
+    for name in configured:
+        if normalize_district(name):
+            names.setdefault(normalize_district(name).casefold(), normalize_district(name))
+    used: dict[str, str] = {}
     for prop in await db.list_properties(include_inactive=True):
         name = normalize_district(prop.district)
-        if name:
-            names.setdefault(name.casefold(), name)
-    return sorted(names.values(), key=str.casefold)
+        if name and name.casefold() not in names:
+            used.setdefault(name.casefold(), name)
+    return [*names.values(), *sorted(used.values(), key=str.casefold)]

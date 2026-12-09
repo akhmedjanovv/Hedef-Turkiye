@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from aiogram import Bot, F, Router
@@ -23,6 +24,7 @@ from bot.constants import KIND_EMOJI, PRICE_REQUEST_COOLDOWN
 from bot.db import Database, Property
 from bot.i18n import normalize_lang, t
 from bot.keyboards import support_kb
+from bot.services.catalog import kind_title
 from bot.services.notify import admin_lang
 from bot.services.render import client_line
 from bot.states import SupportStates
@@ -36,12 +38,12 @@ router.message.filter(F.chat.type == ChatType.PRIVATE)
 # Registered before everything else so admin replies are never taken for other input.
 reply_router = Router(name="support_reply")
 
-# (client id, property id) → when admins were last told about this price request.
-_price_requests: dict[tuple[int, int], float] = {}
+# (client id, what was asked) → when admins were last told about it.
+_recent_requests: dict[tuple[int, str], float] = {}
 
 
 def reset_price_requests() -> None:
-    _price_requests.clear()
+    _recent_requests.clear()
 
 
 @router.callback_query(SupportCB.filter(F.act == "start"))
@@ -52,41 +54,79 @@ async def start_support(cb: CallbackQuery, state: FSMContext, lang: str) -> None
     await cb.message.answer(t(lang, "support_intro"), reply_markup=support_kb(lang))
 
 
-async def request_price(
-    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
-    prop: Property, client: TgUser,
+async def _notify_and_open_chat(
+    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot, client: TgUser,
+    *, topic: str, render: Callable[[str], str], confirmation: str,
 ) -> None:
-    """«💰 Нархини билиш»: tell the admins which place the client asks about and open a chat with them.
+    """Send a request to the admins and let the client keep writing to them.
 
-    The admin answers by replying to that notification; the answer reaches the client in the bot.
+    The admin answers by replying to the notification; the answer reaches the client in the bot.
+    A repeated tap on the same request within a few minutes doesn't notify the admins again.
     """
-    key = (client.id, prop.id)
-    asked_at = _price_requests.get(key)
+    key = (client.id, topic)
+    asked_at = _recent_requests.get(key)
     delivered = asked_at is not None and time.monotonic() - asked_at < PRICE_REQUEST_COOLDOWN
-    if not delivered:  # don't notify admins twice about the same question
+    if not delivered:
         for chat_id in settings.notification_targets():
-            admin_language = await admin_lang(db, settings, chat_id)
-            text = t(
-                admin_language, "adm_price_request",
-                emoji=KIND_EMOJI.get(prop.kind, "🏠"), name=esc(prop.name), district=esc(prop.district or "—"),
-                client=client_line(client.id, client.full_name, client.username, admin_language),
-            )
+            text = render(await admin_lang(db, settings, chat_id))
             try:
                 sent = await bot.send_message(chat_id, text)
             except TelegramAPIError as error:
-                logger.warning("Cannot send a price request to %s: %s", chat_id, error)
+                logger.warning("Cannot send a client request to %s: %s", chat_id, error)
                 continue
             await db.add_support_link(chat_id, sent.message_id, client.id)
             delivered = True
         if delivered:
-            _price_requests[key] = time.monotonic()
+            _recent_requests[key] = time.monotonic()
     if not delivered:
         await message.answer(t(lang, "support_unavailable"))
         return
     # Further messages from the client go to the same admins, without a second header.
     await state.set_state(SupportStates.chatting)
     await state.update_data(header_sent=True)
-    await message.answer(t(lang, "price_request_sent", name=esc(prop.name)), reply_markup=support_kb(lang))
+    await message.answer(confirmation, reply_markup=support_kb(lang))
+
+
+def _audience_line(audience: str | None, lang: str) -> str:
+    return f"{t(lang, f'aud_{audience}')}\n" if audience else ""
+
+
+async def request_price(
+    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
+    prop: Property, client: TgUser, audience: str | None = None,
+) -> None:
+    """«💰 Нархини билиш» on a property card."""
+    def render(admin_language: str) -> str:
+        return t(
+            admin_language, "adm_price_request",
+            emoji=KIND_EMOJI.get(prop.kind, "🏠"), name=esc(prop.name), district=esc(prop.district or "—"),
+            audience=_audience_line(audience, admin_language),
+            client=client_line(client.id, client.full_name, client.username, admin_language),
+        )
+
+    await _notify_and_open_chat(
+        message, state, lang, db, settings, bot, client, topic=f"price:{prop.id}:{audience}", render=render,
+        confirmation=t(lang, "price_request_sent", name=esc(prop.name)),
+    )
+
+
+async def request_place(
+    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
+    kind: str, district: str, audience: str, client: TgUser,
+) -> None:
+    """«📩 Сўров юбориш»: no suitable place in the district, the admin will look for one."""
+    def render(admin_language: str) -> str:
+        return t(
+            admin_language, "adm_place_request",
+            kind=kind_title(kind, admin_language), district=esc(district or "—"),
+            audience=_audience_line(audience, admin_language),
+            client=client_line(client.id, client.full_name, client.username, admin_language),
+        )
+
+    await _notify_and_open_chat(
+        message, state, lang, db, settings, bot, client, topic=f"place:{kind}:{district}:{audience}", render=render,
+        confirmation=t(lang, "place_request_sent"),
+    )
 
 
 @router.message(SupportStates.chatting)

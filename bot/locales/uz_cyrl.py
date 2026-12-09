@@ -82,6 +82,20 @@ STRINGS: dict[str, str] = {
         "Тугатгач, «🏠 Бош меню» тугмасини босинг."
     ),
     "booking_off": "Ботда бронь ҳозирча ёпиқ. Нархи ва бўш жойлар ҳақида «💰 Нархини билиш» орқали сўранг.",
+    "stays_choose_audience": "👥 Жой ким учун керак?",
+    "aud_student": "🎓 Ўқувчи",
+    "aud_family": "👨‍👩‍👧 Оила",
+    "aud_other": "🙋 Бошқа",
+    "stays_no_match": (
+        "😔 Бу туманда ҳозирча мос жой йўқ.\n\n"
+        "Сўров юборинг — админ сизга мос жой топиб, шу ерда жавоб беради."
+    ),
+    "btn_request_place": "📩 Сўров юбориш",
+    "place_request_sent": (
+        "✅ Сўровингиз админга юборилди.\n\n"
+        "Тез орада шу ерда жавоб берамиз. Қўшимча саволингиз бўлса, шу ерга ёзинг.\n\n"
+        "Тугатгач, «🏠 Бош меню» тугмасини босинг."
+    ),
     "card_prices": "💰 <b>Нархлар (1 кеча учун):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
     "no_photos": "Бу жой учун расмлар ҳали қўшилмаган",
@@ -253,9 +267,16 @@ STRINGS: dict[str, str] = {
     "adm_done": "Бажарилди ✅",
     "adm_user_cancelled": "❌ <b>Мижоз буюртмани бекор қилди: {code}</b>",
     "adm_price_request": (
-        "💰 <b>Нарх сўрови</b>\n{emoji} {name} · 📍 {district}\n{client}\n\n"
+        "💰 <b>Нарх сўрови</b>\n{emoji} {name} · 📍 {district}\n{audience}{client}\n\n"
         "<i>Жавоб бериш учун шу хабарга «Reply» (Жавоб) қилиб ёзинг.</i>"
     ),
+    "adm_place_request": (
+        "📩 <b>Жой сўрови</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
+        "<i>Жавоб бериш учун шу хабарга «Reply» (Жавоб) қилиб ёзинг.</i>"
+    ),
+    "adm_btn_edit_aud": "👥 Ким учун",
+    "adm_choose_audience": "👥 Бу жой кимлар учун? Белгилаш ёки олиб ташлаш учун тугмани босинг.",
+    "adm_audience_min": "Камида битта тоифа белгиланган бўлиши керак",
     "adm_lookup_usage": "Фойдаланиш: <code>/b 12</code> — бронь, <code>/t 5</code> — трансфер",
     # ------------------------------------------------------------------- orders
     "orders_empty": (
@@ -392,6 +413,7 @@ STRINGS: dict[str, str] = {
         "{emoji} <b>{name}</b> (ID {id})\n{status}\n\n"
         "<b>Тури:</b> {kind}\n"
         "<b>Туман:</b> {district}\n"
+        "<b>Ким учун:</b> {audience}\n"
         "<b>Манзил:</b> {address}\n"
         "<b>Локация:</b> {location}\n"
         "<b>Расмлар:</b> {photos} та\n"

@@ -1,8 +1,8 @@
-"""🏨 Accommodation: hostel or apartment → district → property cards.
+"""🏨 Accommodation: hostel or apartment → district → who is it for → property cards.
 
-Clients ask the admin for prices with «💰 Нархини билиш». The booking flow below
-(room type → dates → guests → contact details) is kept for later and works only
-when BOOKING_ENABLED=1.
+Clients ask the admin for prices with «💰 Нархини билиш», or send a request when a
+district has no suitable place. The booking flow below (room type → dates → guests →
+contact details) is kept for later and works only when BOOKING_ENABLED=1.
 """
 
 from __future__ import annotations
@@ -17,15 +17,29 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from bot.callbacks import NOOP, CalCB, CardCB, DistrictCB, FlowCB, KindCB, NumCB, PropActCB, RoomCB, SupportCB
+from bot.callbacks import (
+    NOOP,
+    AudienceCB,
+    CalCB,
+    CardCB,
+    DistrictCB,
+    FlowCB,
+    KindCB,
+    NumCB,
+    PlaceReqCB,
+    PriceCB,
+    PropActCB,
+    RoomCB,
+    SupportCB,
+)
 from bot.config import Settings
-from bot.constants import BOOKING_HORIZON_DAYS, KIND_EMOJI, MAX_GUESTS, MAX_NIGHTS, PROPERTY_KINDS
+from bot.constants import AUDIENCES, BOOKING_HORIZON_DAYS, KIND_EMOJI, MAX_GUESTS, MAX_NIGHTS, PROPERTY_KINDS
 from bot.datepicker import calendar_kb, picked_date
 from bot.db import Database, Property, Room, User
 from bot.handlers import checkout, support
 from bot.i18n import plural, t
 from bot.keyboards import nav_row, numbers_kb
-from bot.services.catalog import district_title, districts
+from bot.services.catalog import District, district_title, districts, kind_title
 from bot.services.messages import edit_markup, edit_or_send, safe_delete
 from bot.services.render import property_card, room_title
 from bot.states import StayStates
@@ -38,8 +52,20 @@ CAPTION_LIMIT = 1024
 TEXT_LIMIT = 4096
 
 
-def _kind_title(kind: str, lang: str) -> str:
-    return f"{KIND_EMOJI[kind]} {t(lang, f'kinds_{kind}')}"
+async def _send(message: Message, text: str, markup: InlineKeyboardMarkup, *, edit: bool) -> None:
+    if edit:
+        await edit_or_send(message, text, markup)
+    else:
+        await message.answer(text, reply_markup=markup)
+
+
+async def _find_district(
+    db: Database, settings: Settings, kind: str, key: str, audience: str | None = None
+) -> District | None:
+    groups = await districts(
+        db, kind, require_rooms=settings.booking_enabled, configured=settings.districts, audience=audience
+    )
+    return next((group for group in groups if group.key == key), None)
 
 
 # ---------------------------------------------------- step 1: hostel or apartment
@@ -49,13 +75,9 @@ async def open_catalog(message: Message, lang: str, *, edit: bool = False) -> No
     """Entry point of the 🏨 section."""
     builder = InlineKeyboardBuilder()
     for kind in PROPERTY_KINDS:
-        builder.button(text=_kind_title(kind, lang), callback_data=KindCB(kind=kind))
+        builder.button(text=kind_title(kind, lang), callback_data=KindCB(kind=kind))
     builder.adjust(1)
-    text = t(lang, "stays_choose_kind")
-    if edit:
-        await edit_or_send(message, text, builder.as_markup())
-    else:
-        await message.answer(text, reply_markup=builder.as_markup())
+    await _send(message, t(lang, "stays_choose_kind"), builder.as_markup(), edit=edit)
 
 
 # ------------------------------------------------------- step 2: which district
@@ -64,38 +86,65 @@ async def open_catalog(message: Message, lang: str, *, edit: bool = False) -> No
 async def show_districts(
     message: Message, db: Database, lang: str, settings: Settings, kind: str, *, edit: bool = True
 ) -> None:
-    groups = await districts(db, kind, require_rooms=settings.booking_enabled)
+    groups = await districts(db, kind, require_rooms=settings.booking_enabled, configured=settings.districts)
     builder = InlineKeyboardBuilder()
+    for group in groups:
+        count = f" ({len(group.properties)})" if group.properties else ""
+        builder.button(
+            text=f"📍 {district_title(group, lang)}{count}", callback_data=DistrictCB(kind=kind, d=group.key)
+        )
     if groups:
         question = t(lang, "stays_choose_district")
-        for group in groups:
-            builder.button(
-                text=f"📍 {district_title(group, lang)} ({len(group.properties)})",
-                callback_data=DistrictCB(kind=kind, d=group.key),
-            )
-    else:
+    else:  # no districts configured and no places yet
         question = t(lang, "stays_empty")
         builder.button(text=t(lang, "btn_write_manager"), callback_data=SupportCB(act="start"))
     builder.button(text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0))
     builder.adjust(1)
-    text = f"<b>{_kind_title(kind, lang)}</b>\n\n{question}"
-    if edit:
-        await edit_or_send(message, text, builder.as_markup())
-    else:
-        await message.answer(text, reply_markup=builder.as_markup())
+    await _send(message, f"<b>{kind_title(kind, lang)}</b>\n\n{question}", builder.as_markup(), edit=edit)
 
 
-# ------------------------------------------------- step 3: cards of one district
+# --------------------------------------------------- step 3: who is it for
+
+
+def _place_header(kind: str, group: District, lang: str) -> str:
+    return f"<b>{kind_title(kind, lang)} · 📍 {esc(district_title(group, lang))}</b>"
+
+
+async def show_audiences(
+    message: Message, db: Database, lang: str, settings: Settings, kind: str, key: str, *, edit: bool = True
+) -> None:
+    group = await _find_district(db, settings, kind, key)
+    if group is None:  # the district was removed meanwhile
+        await show_districts(message, db, lang, settings, kind, edit=edit)
+        return
+    builder = InlineKeyboardBuilder()
+    for audience in AUDIENCES:
+        builder.button(text=t(lang, f"aud_{audience}"), callback_data=AudienceCB(kind=kind, d=key, a=audience))
+    builder.button(text=t(lang, "btn_back"), callback_data=KindCB(kind=kind))
+    builder.adjust(1)
+    text = f"{_place_header(kind, group, lang)}\n\n{t(lang, 'stays_choose_audience')}"
+    await _send(message, text, builder.as_markup(), edit=edit)
+
+
+# ------------------------------------------- step 4: the cards that suit them
 
 
 async def show_property(
-    message: Message, db: Database, lang: str, settings: Settings, kind: str, key: str, index: int, *, edit: bool
+    message: Message, db: Database, lang: str, settings: Settings, kind: str, key: str, audience: str, index: int,
+    *, edit: bool,
 ) -> None:
-    """Property card: photo, name, district, the admin's text and ◀️ ▶️ between places of the district."""
-    groups = await districts(db, kind, require_rooms=settings.booking_enabled)
-    group = next((group for group in groups if group.key == key), None)
-    if group is None:  # the district was renamed or emptied meanwhile
+    """Property card: photo, name, district, the admin's text and ◀️ ▶️ between the suitable places."""
+    group = await _find_district(db, settings, kind, key, audience)
+    if group is None:
         await show_districts(message, db, lang, settings, kind, edit=edit)
+        return
+    if not group.properties:
+        builder = InlineKeyboardBuilder()
+        builder.button(text=t(lang, "btn_request_place"), callback_data=PlaceReqCB(kind=kind, d=key, a=audience))
+        builder.button(text=t(lang, "btn_back"), callback_data=DistrictCB(kind=kind, d=key))
+        builder.adjust(1)
+        text = f"{_place_header(kind, group, lang)}\n{t(lang, f'aud_{audience}')}\n\n{t(lang, 'stays_no_match')}"
+        await _send(message, text, builder.as_markup(), edit=edit)
         return
     index %= len(group.properties)
     prop = group.properties[index]
@@ -105,22 +154,29 @@ async def show_property(
         prop, rooms, lang, settings.currency,
         limit=CAPTION_LIMIT if photo else TEXT_LIMIT, show_prices=settings.booking_enabled,
     )
-    markup = _card_kb(lang, prop, kind, key, index, len(group.properties), booking=settings.booking_enabled)
+    markup = _card_kb(lang, prop, kind, key, audience, index, len(group.properties), booking=settings.booking_enabled)
     await _show_card(message, text, markup, photo, edit=edit)
 
 
 def _card_kb(
-    lang: str, prop: Property, kind: str, key: str, index: int, total: int, *, booking: bool
+    lang: str, prop: Property, kind: str, key: str, audience: str, index: int, total: int, *, booking: bool
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if total > 1:
         rows.append([
-            InlineKeyboardButton(text="◀️", callback_data=CardCB(kind=kind, d=key, i=(index - 1) % total).pack()),
+            InlineKeyboardButton(
+                text="◀️", callback_data=CardCB(kind=kind, d=key, a=audience, i=(index - 1) % total).pack()
+            ),
             InlineKeyboardButton(text=f"{index + 1} / {total}", callback_data=NOOP),
-            InlineKeyboardButton(text="▶️", callback_data=CardCB(kind=kind, d=key, i=(index + 1) % total).pack()),
+            InlineKeyboardButton(
+                text="▶️", callback_data=CardCB(kind=kind, d=key, a=audience, i=(index + 1) % total).pack()
+            ),
         ])
-    text_key, act = ("btn_book", "book") if booking else ("btn_price", "price")
-    rows.append([InlineKeyboardButton(text=t(lang, text_key), callback_data=PropActCB(act=act, pid=prop.id).pack())])
+    if booking:
+        main = InlineKeyboardButton(text=t(lang, "btn_book"), callback_data=PropActCB(act="book", pid=prop.id).pack())
+    else:
+        main = InlineKeyboardButton(text=t(lang, "btn_price"), callback_data=PriceCB(pid=prop.id, a=audience).pack())
+    rows.append([main])
     extra = []
     if len(prop.photos) > 1:
         extra.append(InlineKeyboardButton(
@@ -132,9 +188,7 @@ def _card_kb(
         ))
     if extra:
         rows.append(extra)
-    rows.append([InlineKeyboardButton(
-        text=t(lang, "btn_back"), callback_data=PropActCB(act="districts", pid=prop.id).pack()
-    )])
+    rows.append([InlineKeyboardButton(text=t(lang, "btn_back"), callback_data=DistrictCB(kind=kind, d=key).pack())])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -163,6 +217,9 @@ async def _show_card(
     await message.answer(text, reply_markup=markup)
 
 
+# ------------------------------------------------------------------ handlers
+
+
 @router.callback_query(KindCB.filter())
 async def on_kind(cb: CallbackQuery, callback_data: KindCB, db: Database, lang: str, settings: Settings) -> None:
     await cb.answer()
@@ -180,16 +237,32 @@ async def on_district(
     if callback_data.kind not in PROPERTY_KINDS:
         await open_catalog(cb.message, lang, edit=True)
         return
-    await show_property(cb.message, db, lang, settings, callback_data.kind, callback_data.d, 0, edit=True)
+    await show_audiences(cb.message, db, lang, settings, callback_data.kind, callback_data.d)
+
+
+@router.callback_query(AudienceCB.filter())
+async def on_audience(
+    cb: CallbackQuery, callback_data: AudienceCB, db: Database, lang: str, settings: Settings
+) -> None:
+    await cb.answer()
+    if callback_data.kind not in PROPERTY_KINDS or callback_data.a not in AUDIENCES:
+        await open_catalog(cb.message, lang, edit=True)
+        return
+    await show_property(
+        cb.message, db, lang, settings, callback_data.kind, callback_data.d, callback_data.a, 0, edit=True
+    )
 
 
 @router.callback_query(CardCB.filter())
 async def on_navigate(cb: CallbackQuery, callback_data: CardCB, db: Database, lang: str, settings: Settings) -> None:
     await cb.answer()
-    if callback_data.kind not in PROPERTY_KINDS:
+    if callback_data.kind not in PROPERTY_KINDS or callback_data.a not in AUDIENCES:
         await open_catalog(cb.message, lang, edit=True)
         return
-    await show_property(cb.message, db, lang, settings, callback_data.kind, callback_data.d, callback_data.i, edit=True)
+    await show_property(
+        cb.message, db, lang, settings, callback_data.kind, callback_data.d, callback_data.a, callback_data.i,
+        edit=True,
+    )
 
 
 @router.callback_query(PropActCB.filter(F.act == "kinds"))
@@ -202,6 +275,7 @@ async def on_back_to_kinds(cb: CallbackQuery, lang: str) -> None:
 async def on_back_to_districts(
     cb: CallbackQuery, callback_data: PropActCB, db: Database, lang: str, settings: Settings
 ) -> None:
+    """A «back» button from the previous version of the cards."""
     await cb.answer()
     prop = await db.get_property(callback_data.pid)
     if prop is None or prop.kind not in PROPERTY_KINDS:
@@ -210,17 +284,50 @@ async def on_back_to_districts(
     await show_districts(cb.message, db, lang, settings, prop.kind)
 
 
-@router.callback_query(PropActCB.filter(F.act == "price"))
+@router.callback_query(PriceCB.filter())
 async def on_price(
+    cb: CallbackQuery, callback_data: PriceCB, state: FSMContext, db: Database, lang: str, settings: Settings,
+    bot: Bot,
+) -> None:
+    await _ask_price(cb, callback_data.pid, callback_data.a, state, db, lang, settings, bot)
+
+
+@router.callback_query(PropActCB.filter(F.act == "price"))
+async def on_price_old_button(
     cb: CallbackQuery, callback_data: PropActCB, state: FSMContext, db: Database, lang: str, settings: Settings,
     bot: Bot,
 ) -> None:
-    prop = await db.get_property(callback_data.pid)
+    """The price button from the previous version of the cards (without «who is it for»)."""
+    await _ask_price(cb, callback_data.pid, None, state, db, lang, settings, bot)
+
+
+async def _ask_price(
+    cb: CallbackQuery, prop_id: int, audience: str | None, state: FSMContext, db: Database, lang: str,
+    settings: Settings, bot: Bot,
+) -> None:
+    prop = await db.get_property(prop_id)
     if prop is None or not prop.is_active:
         await cb.answer(t(lang, "not_available"), show_alert=True)
         return
     await cb.answer()
-    await support.request_price(cb.message, state, lang, db, settings, bot, prop, cb.from_user)
+    if audience not in AUDIENCES:
+        audience = None
+    await support.request_price(cb.message, state, lang, db, settings, bot, prop, cb.from_user, audience)
+
+
+@router.callback_query(PlaceReqCB.filter())
+async def on_place_request(
+    cb: CallbackQuery, callback_data: PlaceReqCB, state: FSMContext, db: Database, lang: str, settings: Settings,
+    bot: Bot,
+) -> None:
+    group = await _find_district(db, settings, callback_data.kind, callback_data.d)
+    if group is None or callback_data.a not in AUDIENCES:
+        await cb.answer(t(lang, "expired"), show_alert=True)
+        return
+    await cb.answer()
+    await support.request_place(
+        cb.message, state, lang, db, settings, bot, callback_data.kind, group.name, callback_data.a, cb.from_user
+    )
 
 
 @router.callback_query(PropActCB.filter(F.act == "photos"))

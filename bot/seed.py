@@ -18,7 +18,7 @@ DEMO_PROPERTIES = [
     {
         "kind": "hostel",
         "name": "Hedef Hostel Laleli",
-        "district": "Laleli",
+        "district": "Fatih",
         "address": "Laleli Mah., Fatih / İstanbul",
         "latitude": 41.0094,
         "longitude": 28.9561,
@@ -57,7 +57,7 @@ DEMO_PROPERTIES = [
     {
         "kind": "hostel",
         "name": "Hedef Hostel Sultanahmet",
-        "district": "Sultanahmet",
+        "district": "Fatih",
         "address": "Sultanahmet Mah., Fatih / İstanbul",
         "latitude": 41.0055,
         "longitude": 28.9760,
@@ -91,7 +91,7 @@ DEMO_PROPERTIES = [
     {
         "kind": "apartment",
         "name": "Aksaray Family Apartment 2+1",
-        "district": "Aksaray",
+        "district": "Fatih",
         "address": "Aksaray Mah., Fatih / İstanbul",
         "latitude": 41.0105,
         "longitude": 28.9510,
@@ -119,17 +119,17 @@ DEMO_PROPERTIES = [
     },
     {
         "kind": "apartment",
-        "name": "Taksim Studio",
-        "district": "Taksim",
-        "address": "Taksim, Beyoğlu / İstanbul",
-        "latitude": 41.0370,
-        "longitude": 28.9850,
+        "name": "Zeytinburnu Studio",
+        "district": "Zeytinburnu",
+        "address": "Zeytinburnu / İstanbul",
+        "latitude": 40.9940,
+        "longitude": 28.9040,
         "description": {
-            "uz_cyrl": "6–12 ойлик ижарага: Таксим майдони ва Истиқлол кўчаси яқинидаги шинам студия. "
+            "uz_cyrl": "6–12 ойлик ижарага: Zeytinburnu метроси ва денгиз бўйи яқинидаги шинам студия. "
                        "Икки киши учун, мини-ошхона, Wi-Fi.",
-            "ru": "Аренда на 6–12 месяцев: уютная студия рядом с площадью Таксим и улицей Истикляль. "
+            "ru": "Аренда на 6–12 месяцев: уютная студия рядом с метро Zeytinburnu и набережной. "
                   "Для двоих, мини-кухня, Wi-Fi.",
-            "en": "For 6–12 month rent: a cosy studio near Taksim Square and İstiklal Avenue. "
+            "en": "For 6–12 month rent: a cosy studio near Zeytinburnu metro and the seafront. "
                   "For two, kitchenette, Wi-Fi.",
         },
         "rooms": [

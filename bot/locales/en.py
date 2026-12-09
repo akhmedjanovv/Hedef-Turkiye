@@ -78,6 +78,20 @@ STRINGS: dict[str, str] = {
         "When you're done, tap «🏠 Main menu»."
     ),
     "booking_off": "Booking in the bot is closed for now. Use «💰 Ask the price» to ask about prices and availability.",
+    "stays_choose_audience": "👥 Who is the place for?",
+    "aud_student": "🎓 Student",
+    "aud_family": "👨‍👩‍👧 Family",
+    "aud_other": "🙋 Other",
+    "stays_no_match": (
+        "😔 There's no suitable place in this district yet.\n\n"
+        "Send a request — the admin will find an option for you and reply here."
+    ),
+    "btn_request_place": "📩 Send a request",
+    "place_request_sent": (
+        "✅ Your request has been sent to the admin.\n\n"
+        "We'll reply here soon. Any other questions? Just write here.\n\n"
+        "When you're done, tap «🏠 Main menu»."
+    ),
     "card_prices": "💰 <b>Prices (per night):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
     "no_photos": "No photos have been added for this place yet",
@@ -246,9 +260,16 @@ STRINGS: dict[str, str] = {
     "adm_done": "Done ✅",
     "adm_user_cancelled": "❌ <b>The client cancelled order {code}</b>",
     "adm_price_request": (
-        "💰 <b>Price request</b>\n{emoji} {name} · 📍 {district}\n{client}\n\n"
+        "💰 <b>Price request</b>\n{emoji} {name} · 📍 {district}\n{audience}{client}\n\n"
         "<i>To answer, use «Reply» on this message.</i>"
     ),
+    "adm_place_request": (
+        "📩 <b>Place request</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
+        "<i>To answer, use «Reply» on this message.</i>"
+    ),
+    "adm_btn_edit_aud": "👥 For whom",
+    "adm_choose_audience": "👥 Who is this place for? Tap to tick or untick.",
+    "adm_audience_min": "At least one category must stay ticked",
     "adm_lookup_usage": "Usage: <code>/b 12</code> — booking, <code>/t 5</code> — transfer",
     # ------------------------------------------------------------------- orders
     "orders_empty": "📋 You have no orders yet.\n\nUse the menu to book a place 🏨 or order a transfer 🚖.",
@@ -381,6 +402,7 @@ STRINGS: dict[str, str] = {
         "{emoji} <b>{name}</b> (ID {id})\n{status}\n\n"
         "<b>Type:</b> {kind}\n"
         "<b>District:</b> {district}\n"
+        "<b>For:</b> {audience}\n"
         "<b>Address:</b> {address}\n"
         "<b>Location:</b> {location}\n"
         "<b>Photos:</b> {photos}\n"

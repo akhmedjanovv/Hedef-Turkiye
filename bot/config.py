@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from bot.constants import LANGS
+from bot.constants import DEFAULT_DISTRICTS, LANGS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -36,6 +36,16 @@ def _bool(raw: str, default: bool) -> bool:
     if not raw:
         return default
     return raw in {"1", "true", "yes", "on"}
+
+
+def _districts(raw: str) -> tuple[str, ...]:
+    """'Fatih, Zeytinburnu' → ('Fatih', 'Zeytinburnu'); duplicates are dropped."""
+    names: dict[str, str] = {}
+    for part in (raw or "").split(","):
+        name = " ".join(part.split())
+        if name:
+            names.setdefault(name.casefold(), name)
+    return tuple(names.values()) or DEFAULT_DISTRICTS
 
 
 def _handle(raw: str) -> str:
@@ -65,6 +75,7 @@ class Settings:
     seed_demo: bool = True
     # Off: clients browse places and ask the admin for prices. On: prices and booking in the bot.
     booking_enabled: bool = False
+    districts: tuple[str, ...] = DEFAULT_DISTRICTS
 
     @property
     def telegram_url(self) -> str | None:
@@ -116,4 +127,5 @@ class Settings:
             working_hours=env("WORKING_HOURS", "").strip() or "24/7",
             seed_demo=_bool(env("SEED_DEMO_DATA", ""), True),
             booking_enabled=_bool(env("BOOKING_ENABLED", ""), False),
+            districts=_districts(env("DISTRICTS", "")),
         )

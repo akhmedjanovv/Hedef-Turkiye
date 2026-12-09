@@ -18,7 +18,11 @@ TZ = timezone(timedelta(hours=3))
 # Accommodation: hostels and long-term (6–12 month) apartments
 PROPERTY_KINDS = ("hostel", "apartment")
 KIND_EMOJI = {"hostel": "🛏", "apartment": "🏢"}
-# A client asking the price of the same place again within this time doesn't re-notify admins.
+# Districts shown to clients (in this order) unless DISTRICTS is set in .env.
+DEFAULT_DISTRICTS = ("Fatih", "Zeytinburnu", "Bayrampaşa")
+# Who the place is for: clients pick one, each property lists the ones it suits.
+AUDIENCES = ("student", "family", "other")
+# A client asking the same question again within this time doesn't re-notify admins.
 PRICE_REQUEST_COOLDOWN = 5 * 60
 
 # Transfers

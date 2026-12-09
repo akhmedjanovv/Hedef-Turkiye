@@ -25,12 +25,36 @@ class DistrictCB(CallbackData, prefix="dist"):
     d: str  # short stable key of the district name (see services/catalog.py)
 
 
-class CardCB(CallbackData, prefix="card"):
-    """Property carousel position inside one district."""
+class AudienceCB(CallbackData, prefix="aud"):
+    """Who the place is for (student / family / other), chosen after the district."""
 
     kind: str
     d: str
+    a: str
+
+
+class CardCB(CallbackData, prefix="card"):
+    """Property carousel position inside one district, for one audience."""
+
+    kind: str
+    d: str
+    a: str
     i: int
+
+
+class PriceCB(CallbackData, prefix="price"):
+    """«💰 Нархини билиш» on a property card."""
+
+    pid: int
+    a: str
+
+
+class PlaceReqCB(CallbackData, prefix="preq"):
+    """«📩 Сўров юбориш» when a district has no suitable place."""
+
+    kind: str
+    d: str
+    a: str
 
 
 class PropActCB(CallbackData, prefix="pact"):

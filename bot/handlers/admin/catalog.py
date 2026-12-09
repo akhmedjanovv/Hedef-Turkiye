@@ -18,12 +18,21 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.callbacks import AdmCB
 from bot.config import Settings
-from bot.constants import KIND_EMOJI, LANG_SHORT, LANG_TITLES, LANGS, MAX_DESCRIPTION, MAX_PHOTOS, PROPERTY_KINDS
+from bot.constants import (
+    AUDIENCES,
+    KIND_EMOJI,
+    LANG_SHORT,
+    LANG_TITLES,
+    LANGS,
+    MAX_DESCRIPTION,
+    MAX_PHOTOS,
+    PROPERTY_KINDS,
+)
 from bot.db import Database
 from bot.i18n import t
 from bot.keyboards import cancel_kb, main_menu_kb
 from bot.middlewares import IsAdmin
-from bot.services.catalog import known_districts, normalize_district
+from bot.services.catalog import audience_list, known_districts, normalize_district
 from bot.services.messages import edit_markup, edit_or_send
 from bot.services.render import property_card, room_title
 from bot.states import AdminStates, NewPropertyStates, NewRoomStates
@@ -73,8 +82,8 @@ def _kinds_kb(lang: str, act: str, obj_id: int, back: AdmCB) -> InlineKeyboardMa
     return builder.as_markup()
 
 
-async def _district_kb(db: Database, lang: str) -> ReplyKeyboardMarkup:
-    rows = [[KeyboardButton(text=name)] for name in (await known_districts(db))[:20]]
+async def _district_kb(db: Database, lang: str, settings: Settings) -> ReplyKeyboardMarkup:
+    rows = [[KeyboardButton(text=name)] for name in (await known_districts(db, settings.districts))[:20]]
     rows.append([KeyboardButton(text=t(lang, "btn_cancel"))])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
@@ -126,14 +135,14 @@ async def _prop_view(db: Database, lang: str, prop_id: int, *, booking: bool) ->
         status=t(lang, "adm_active" if prop.is_active else "adm_inactive"),
         kind=t(lang, f"kind_{prop.kind}"), district=esc(prop.district) or "—", address=esc(prop.address) or "—",
         location="✅" if prop.has_location else "—", photos=len(prop.photos),
-        desc_langs=_lang_status(prop.description),
+        desc_langs=_lang_status(prop.description), audience=audience_list(prop.audience, lang),
     )
     if booking:
         text += "\n" + t(lang, "adm_prop_rooms", n=len(rooms))
         if not any(room.is_active for room in rooms):
             text += "\n\n" + t(lang, "adm_prop_no_rooms")
     builder = InlineKeyboardBuilder()
-    for field in ("name", "kind", "district", "address", "desc", "photos", "loc"):
+    for field in ("name", "kind", "district", "aud", "address", "desc", "photos", "loc"):
         builder.button(text=t(lang, f"adm_btn_edit_{field}"), callback_data=AdmCB(act="pe", id=prop.id, val=field))
     if booking:
         builder.button(text=t(lang, "adm_btn_rooms", n=len(rooms)), callback_data=AdmCB(act="rooms", id=prop.id))
@@ -226,7 +235,9 @@ async def on_prop_delete_yes(cb: CallbackQuery, callback_data: AdmCB, db: Databa
 
 
 @router.callback_query(AdmCB.filter(F.act == "pe"))
-async def on_prop_edit(cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str) -> None:
+async def on_prop_edit(
+    cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
     prop = await db.get_property(callback_data.id)
     if prop is None:
         await _missing(cb, lang)
@@ -237,7 +248,7 @@ async def on_prop_edit(cb: CallbackQuery, callback_data: AdmCB, state: FSMContex
     if field in TEXT_LIMITS:
         await state.set_state(AdminStates.edit_value)
         await state.update_data(obj="prop", id=prop.id, field=field)
-        markup = await _district_kb(db, lang) if field == "district" else cancel_kb(lang)
+        markup = await _district_kb(db, lang, settings) if field == "district" else cancel_kb(lang)
         await cb.message.answer(
             t(lang, "adm_ask_value", current=esc(getattr(prop, field)) or "—"), reply_markup=markup
         )
@@ -249,6 +260,36 @@ async def on_prop_edit(cb: CallbackQuery, callback_data: AdmCB, state: FSMContex
         await _ask_photos(cb.message, state, lang, prop.id, wizard=False)
     elif field == "loc":
         await _ask_location(cb.message, state, lang, prop.id, wizard=False)
+    elif field == "aud":
+        await edit_or_send(cb.message, t(lang, "adm_choose_audience"), _audience_kb(lang, prop))
+
+
+def _audience_kb(lang: str, prop) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for audience in AUDIENCES:
+        mark = "✅" if audience in prop.audience else "⬜"
+        builder.button(
+            text=f"{mark} {t(lang, f'aud_{audience}')}", callback_data=AdmCB(act="paud", id=prop.id, val=audience)
+        )
+    builder.button(text=t(lang, "btn_done"), callback_data=AdmCB(act="prop", id=prop.id))
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+@router.callback_query(AdmCB.filter(F.act == "paud"))
+async def on_prop_audience(cb: CallbackQuery, callback_data: AdmCB, db: Database, lang: str) -> None:
+    """Tick or untick one «who is it for» group of a property."""
+    prop = await db.get_property(callback_data.id)
+    if prop is None or callback_data.val not in AUDIENCES:
+        await _missing(cb, lang)
+        return
+    chosen = set(prop.audience) ^ {callback_data.val}
+    if not chosen:  # a place nobody can find would be lost
+        await cb.answer(t(lang, "adm_audience_min"), show_alert=True)
+        return
+    await db.update_property(prop.id, audience=chosen)
+    await cb.answer(t(lang, "adm_saved"))
+    await edit_or_send(cb.message, t(lang, "adm_choose_audience"), _audience_kb(lang, await db.get_property(prop.id)))
 
 
 @router.callback_query(AdmCB.filter(F.act == "pkind"))
@@ -556,10 +597,10 @@ async def _take_text(
 
 
 @router.message(NewPropertyStates.name, F.text)
-async def new_prop_name(message: Message, state: FSMContext, db: Database, lang: str) -> None:
+async def new_prop_name(message: Message, state: FSMContext, db: Database, lang: str, settings: Settings) -> None:
     if await _take_text(message, state, lang, "name", TEXT_LIMITS["name"], minimum=2):
         await state.set_state(NewPropertyStates.district)
-        await message.answer(t(lang, "adm_new_prop_district"), reply_markup=await _district_kb(db, lang))
+        await message.answer(t(lang, "adm_new_prop_district"), reply_markup=await _district_kb(db, lang, settings))
 
 
 @router.message(NewPropertyStates.district, F.text)
