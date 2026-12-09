@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from aiogram import Bot, F, Router
+from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
@@ -33,12 +34,20 @@ from bot.callbacks import (
     SupportCB,
 )
 from bot.config import Settings
-from bot.constants import AUDIENCES, BOOKING_HORIZON_DAYS, KIND_EMOJI, MAX_GUESTS, MAX_NIGHTS, PROPERTY_KINDS
+from bot.constants import (
+    AUDIENCES,
+    BOOKING_HORIZON_DAYS,
+    KIND_EMOJI,
+    MAX_GUESTS,
+    MAX_NIGHTS,
+    MAX_OTHER_TEXT,
+    PROPERTY_KINDS,
+)
 from bot.datepicker import calendar_kb, picked_date
 from bot.db import Database, Property, Room, User
 from bot.handlers import checkout, support
 from bot.i18n import plural, t
-from bot.keyboards import nav_row, numbers_kb
+from bot.keyboards import cancel_kb, main_menu_kb, nav_row, numbers_kb
 from bot.services.catalog import District, district_title, districts, kind_title
 from bot.services.messages import edit_markup, edit_or_send, safe_delete
 from bot.services.render import property_card, room_title
@@ -46,6 +55,7 @@ from bot.states import StayStates
 from bot.utils import esc, fmt_date, fmt_money, today
 
 router = Router(name="stays")
+router.message.filter(F.chat.type == ChatType.PRIVATE)
 logger = logging.getLogger(__name__)
 
 CAPTION_LIMIT = 1024
@@ -98,8 +108,10 @@ async def show_districts(
     else:  # no districts configured and no places yet
         question = t(lang, "stays_empty")
         builder.button(text=t(lang, "btn_write_manager"), callback_data=SupportCB(act="start"))
-    builder.button(text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0))
-    builder.adjust(1)
+    builder.adjust(2 if len(groups) > 6 else 1)
+    builder.row(InlineKeyboardButton(
+        text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0).pack()
+    ))
     await _send(message, f"<b>{kind_title(kind, lang)}</b>\n\n{question}", builder.as_markup(), edit=edit)
 
 
@@ -242,15 +254,44 @@ async def on_district(
 
 @router.callback_query(AudienceCB.filter())
 async def on_audience(
-    cb: CallbackQuery, callback_data: AudienceCB, db: Database, lang: str, settings: Settings
+    cb: CallbackQuery, callback_data: AudienceCB, state: FSMContext, db: Database, lang: str, settings: Settings
 ) -> None:
     await cb.answer()
     if callback_data.kind not in PROPERTY_KINDS or callback_data.a not in AUDIENCES:
         await open_catalog(cb.message, lang, edit=True)
         return
+    if callback_data.a == "other":  # the client writes who the place is for
+        await state.set_state(StayStates.other_text)
+        await state.update_data(other_kind=callback_data.kind, other_district=callback_data.d)
+        await cb.message.answer(t(lang, "ask_other_text"), reply_markup=cancel_kb(lang))
+        return
     await show_property(
         cb.message, db, lang, settings, callback_data.kind, callback_data.d, callback_data.a, 0, edit=True
     )
+
+
+@router.message(StayStates.other_text, F.text)
+async def on_other_text(
+    message: Message, state: FSMContext, db: Database, lang: str, settings: Settings, is_admin: bool
+) -> None:
+    text = " ".join(message.text.split())
+    if not 2 <= len(text) <= MAX_OTHER_TEXT:
+        await message.answer(t(lang, "bad_other_text"))
+        return
+    data = await state.get_data()
+    kind, key = data.get("other_kind"), data.get("other_district")
+    await state.set_state(None)
+    await state.update_data(other_text=text)  # goes with the client's price or place request
+    await message.answer(t(lang, "other_text_saved", text=esc(text)), reply_markup=main_menu_kb(lang, is_admin))
+    if kind not in PROPERTY_KINDS or not key:
+        await open_catalog(message, lang)
+        return
+    await show_property(message, db, lang, settings, kind, key, "other", 0, edit=False)
+
+
+@router.message(StayStates.other_text)
+async def on_other_not_text(message: Message, lang: str) -> None:
+    await message.answer(t(lang, "send_text_please"))
 
 
 @router.callback_query(CardCB.filter())
@@ -312,7 +353,8 @@ async def _ask_price(
     await cb.answer()
     if audience not in AUDIENCES:
         audience = None
-    await support.request_price(cb.message, state, lang, db, settings, bot, prop, cb.from_user, audience)
+    note = (await state.get_data()).get("other_text") if audience == "other" else None
+    await support.request_price(cb.message, state, lang, db, settings, bot, prop, cb.from_user, audience, note)
 
 
 @router.callback_query(PlaceReqCB.filter())
@@ -325,8 +367,10 @@ async def on_place_request(
         await cb.answer(t(lang, "expired"), show_alert=True)
         return
     await cb.answer()
+    note = (await state.get_data()).get("other_text") if callback_data.a == "other" else None
     await support.request_place(
-        cb.message, state, lang, db, settings, bot, callback_data.kind, group.name, callback_data.a, cb.from_user
+        cb.message, state, lang, db, settings, bot, callback_data.kind, group.name, callback_data.a, cb.from_user,
+        note,
     )
 
 

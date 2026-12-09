@@ -19,7 +19,13 @@ TZ = timezone(timedelta(hours=3))
 PROPERTY_KINDS = ("hostel", "apartment")
 KIND_EMOJI = {"hostel": "🛏", "apartment": "🏢"}
 # Districts shown to clients (in this order) unless DISTRICTS is set in .env.
-DEFAULT_DISTRICTS = ("Fatih", "Zeytinburnu", "Bayrampaşa")
+DEFAULT_DISTRICTS = (
+    "Fatih", "Zeytinburnu", "Bayrampaşa", "Eyüpsultan",
+    "Beyoğlu", "Şişli", "Beşiktaş", "Kağıthane",
+    "Bahçelievler", "Güngören", "Bağcılar", "Esenyurt",
+    "Esenler", "Gaziosmanpaşa", "Başakşehir",
+)
+MAX_OTHER_TEXT = 200
 # Who the place is for: clients pick one, each property lists the ones it suits.
 AUDIENCES = ("student", "family", "other")
 # A client asking the same question again within this time doesn't re-notify admins.

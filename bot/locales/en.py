@@ -81,7 +81,13 @@ STRINGS: dict[str, str] = {
     "stays_choose_audience": "👥 Who is the place for?",
     "aud_student": "🎓 Student",
     "aud_family": "👨‍👩‍👧 Family",
-    "aud_other": "🙋 Other",
+    "aud_other": "✍️ Other",
+    "ask_other_text": (
+        "✍️ Write who the place is for and what you need.\n\n"
+        "For example: «2 workers» or «tourist, for 1 week»."
+    ),
+    "other_text_saved": "✅ Got it: «{text}»",
+    "bad_other_text": "⚠️ Please write 2 to 200 characters.",
     "stays_no_match": (
         "😔 There's no suitable place in this district yet.\n\n"
         "Send a request — the admin will find an option for you and reply here."

@@ -31,7 +31,7 @@ def make_settings(**overrides) -> Settings:
         bot_token="42:TEST", admin_ids=frozenset({ADMIN}), admin_chat_id=None, currency="$",
         contact_phone="+90 555 000 00 00", contact_telegram="hedef_manager", contact_whatsapp="+90 555 000 00 00",
         contact_instagram="hedef.turkiye", office_address="Laleli, Fatih", office_lat=41.0094, office_lon=28.9561,
-        booking_enabled=True,
+        booking_enabled=True, districts=("Fatih", "Zeytinburnu", "Bayrampaşa"),
     )
     values.update(overrides)
     return Settings(**values)

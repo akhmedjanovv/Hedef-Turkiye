@@ -45,7 +45,7 @@ async def test_kind_district_audience_then_cards_without_prices(tg_catalog):
 
     await tg.press(CLIENT, data=DistrictCB(kind="apartment", d=ZEYTINBURNU))
     assert t(UZ, "stays_choose_audience") in tg.session.last(CLIENT).text
-    assert tg.button_texts(CLIENT) == ["🎓 Ўқувчи", "👨‍👩‍👧 Оила", "🙋 Бошқа", t(UZ, "btn_back")]
+    assert tg.button_texts(CLIENT) == ["🎓 Студент", "👨‍👩‍👧 Оила", "✍️ Бошқа", t(UZ, "btn_back")]
 
     await tg.press(CLIENT, data=AudienceCB(kind="apartment", d=ZEYTINBURNU, a="family"))
     card = tg.session.last(CLIENT).text
@@ -110,7 +110,7 @@ async def test_price_request_says_who_asks_and_the_reply_comes_back(tg_catalog):
 
     requests = await tg.press(CLIENT, text=t("ru", "btn_price"))
     [request] = sent_texts(requests, ADMIN)
-    assert "Нарх сўрови" in request and "Hedef Hostel Laleli" in request and "🎓 Ўқувчи" in request
+    assert "Нарх сўрови" in request and "Hedef Hostel Laleli" in request and "🎓 Студент" in request
     assert any("Hedef Hostel Laleli" in text for text in sent_texts(requests, CLIENT))
     assert reply_keyboard(requests) == [t("ru", "btn_main_menu")]
     requests = await tg.press(CLIENT, text=t("ru", "btn_price"))
@@ -133,7 +133,7 @@ async def test_places_without_rooms_are_listed_and_grouped_by_district(tg_catalo
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
     assert tg.button_texts(CLIENT)[0] == "📍 Fatih (3)"
     await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
-    await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="other"))
+    await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="family"))
     assert "1 / 3" in tg.button_texts(CLIENT)
 
 
@@ -212,17 +212,17 @@ async def test_admin_sets_who_a_place_is_for(tg_catalog):
     await tg.send(ADMIN, t(UZ, "btn_admin"))
     await tg.press(ADMIN, data=AdmCB(act="props"))
     await tg.press(ADMIN, data=AdmCB(act="prop", id=prop.id))
-    assert "🎓 Ўқувчи, 👨‍👩‍👧 Оила, 🙋 Бошқа" in tg.session.last(ADMIN).text
+    assert "🎓 Студент, 👨‍👩‍👧 Оила, ✍️ Бошқа" in tg.session.last(ADMIN).text
     await tg.press(ADMIN, text=t(UZ, "adm_btn_edit_aud"))
     await tg.press(ADMIN, text="✅ 👨‍👩‍👧 Оила")
-    await tg.press(ADMIN, text="✅ 🙋 Бошқа")
+    await tg.press(ADMIN, text="✅ ✍️ Бошқа")
     assert (await db.get_property(prop.id)).audience == {"student"}
-    requests = await tg.press(ADMIN, text="✅ 🎓 Ўқувчи")  # the last one can't be removed
+    requests = await tg.press(ADMIN, text="✅ 🎓 Студент")  # the last one can't be removed
     assert alerts(requests) == [t(UZ, "adm_audience_min")]
     await tg.press(ADMIN, text="⬜ 👨‍👩‍👧 Оила")
     assert (await db.get_property(prop.id)).audience == {"student", "family"}
     await tg.press(ADMIN, text=t(UZ, "btn_done"))
-    assert "🎓 Ўқувчи, 👨‍👩‍👧 Оила" in tg.session.last(ADMIN).text
+    assert "🎓 Студент, 👨‍👩‍👧 Оила" in tg.session.last(ADMIN).text
 
 
 async def test_admin_moves_a_place_to_another_district(tg_catalog):
@@ -262,3 +262,53 @@ async def test_database_from_an_older_version_gets_the_audience_column(tmp_path)
         assert prop.kind == "apartment" and prop.audience == {"student", "family", "other"}
     finally:
         await db.close()
+
+
+async def test_other_asks_the_client_to_write_and_the_text_goes_to_the_admin(tg_catalog):
+    tg = tg_catalog
+    await start(tg, ADMIN)
+    await start(tg, CLIENT)
+    await tg.send(CLIENT, t(UZ, "btn_stays"))
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
+    requests = await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="other"))
+    assert sent_texts(requests) == [t(UZ, "ask_other_text")]
+    assert reply_keyboard(requests) == [t(UZ, "btn_cancel")]
+    requests = await tg.send(CLIENT, "x")
+    assert sent_texts(requests) == [t(UZ, "bad_other_text")]
+
+    requests = await tg.send(CLIENT, "2 нафар  ишчи, 3 ойга")
+    assert t(UZ, "other_text_saved", text="2 нафар ишчи, 3 ойга") in sent_texts(requests)
+    assert t(UZ, "btn_stays") in reply_keyboard(requests)  # the main menu is back
+    assert "Hedef Hostel Laleli" in tg.session.last(CLIENT).text
+    requests = await tg.press(CLIENT, text=t(UZ, "btn_price"))
+    [request] = sent_texts(requests, ADMIN)
+    assert "✍️ Бошқа: «2 нафар ишчи, 3 ойга»" in request
+
+
+async def test_other_in_a_district_without_places_sends_the_text_with_the_request(tg_catalog):
+    tg = tg_catalog
+    await start(tg, ADMIN)
+    await start(tg, CLIENT)
+    await open_cards(tg, CLIENT, "apartment", "Bayrampaşa", "other", note="Турист, 1 ҳафтага")
+    assert t(UZ, "stays_no_match") in tg.session.last(CLIENT).text
+    requests = await tg.press(CLIENT, data=PlaceReqCB(kind="apartment", d=BAYRAMPASA, a="other"))
+    [request] = sent_texts(requests, ADMIN)
+    assert "✍️ Бошқа: «Турист, 1 ҳафтага»" in request and "Bayrampaşa" in request
+
+
+async def test_the_default_list_has_the_15_districts_from_the_survey(seeded_db):
+    assert len(DEFAULT_DISTRICTS) == 15 and DEFAULT_DISTRICTS[:3] == ("Fatih", "Zeytinburnu", "Bayrampaşa")
+    tg = await _telegram(seeded_db, make_settings(booking_enabled=False, districts=DEFAULT_DISTRICTS))
+    try:
+        await start(tg, CLIENT)
+        await tg.send(CLIENT, t(UZ, "btn_stays"))
+        await tg.press(CLIENT, data=KindCB(kind="hostel"))
+        message = tg.session.last(CLIENT)
+        rows = [[button.text for button in row] for row in message.markup.inline_keyboard]
+        assert rows[0] == ["📍 Fatih (2)", "📍 Zeytinburnu"]  # two per row when there are many
+        assert rows[-1] == [t(UZ, "btn_back")]
+        assert sum(len(row) for row in rows[:-1]) == 15
+        assert "📍 Başakşehir" in rows[-2]
+    finally:
+        tg.close()

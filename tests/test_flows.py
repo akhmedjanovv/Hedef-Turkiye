@@ -119,12 +119,15 @@ async def test_admin_sees_admin_button_and_can_switch_language(tg):
 FATIH = district_key("Fatih")
 
 
-async def open_cards(tg: Telegram, user_id: int, kind: str, district: str, audience: str):
-    """🏨 → kind → district → who is it for (the client must already have the main menu)."""
+async def open_cards(tg: Telegram, user_id: int, kind: str, district: str, audience: str, note: str = "2 нафар ишчи"):
+    """🏨 → kind → district → who is it for (for «✍️ Бошқа» the client also writes ``note``)."""
     await tg.send(user_id, t(UZ, "btn_stays"))
     await tg.press(user_id, data=KindCB(kind=kind))
     await tg.press(user_id, data=DistrictCB(kind=kind, d=district_key(district)))
-    return await tg.press(user_id, data=AudienceCB(kind=kind, d=district_key(district), a=audience))
+    requests = await tg.press(user_id, data=AudienceCB(kind=kind, d=district_key(district), a=audience))
+    if audience == "other":
+        requests = await tg.send(user_id, note)
+    return requests
 
 
 async def test_catalogue_kinds_districts_audience_cards_photos_and_map(tg):
@@ -140,7 +143,7 @@ async def test_catalogue_kinds_districts_audience_cards_photos_and_map(tg):
     assert tg.button_texts(CLIENT) == ["📍 Fatih (3)", "📍 Zeytinburnu", "📍 Bayrampaşa", t(UZ, "btn_back")]
     await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
     assert t(UZ, "stays_choose_audience") in tg.session.last(CLIENT).text
-    assert tg.button_texts(CLIENT) == ["🎓 Ўқувчи", "👨‍👩‍👧 Оила", "🙋 Бошқа", t(UZ, "btn_back")]
+    assert tg.button_texts(CLIENT) == ["🎓 Студент", "👨‍👩‍👧 Оила", "✍️ Бошқа", t(UZ, "btn_back")]
     await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="student"))
     card = tg.session.last(CLIENT)
     assert "Hedef Hostel Laleli" in card.text and "$15" in card.text  # booking mode shows prices
@@ -615,7 +618,7 @@ async def test_admin_creates_property_with_photos_location_and_room(tg_empty):
     assert "📍 Fatih, Laleli (1)" in tg.button_texts(CLIENT)  # an extra district after the chosen ones
     key = district_key("Fatih, Laleli")
     await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=key))
-    requests = await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=key, a="other"))
+    requests = await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=key, a="student"))
     photo_cards = [m for m in requests if isinstance(m, SendPhoto)]
     assert photo_cards and "Shinam hostel" in photo_cards[0].caption  # Cyrillic text shown in Latin
     assert "Umumiy xonada oʻrin — <b>$19.50</b>" in photo_cards[0].caption

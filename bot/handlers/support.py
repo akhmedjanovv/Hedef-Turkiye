@@ -87,20 +87,24 @@ async def _notify_and_open_chat(
     await message.answer(confirmation, reply_markup=support_kb(lang))
 
 
-def _audience_line(audience: str | None, lang: str) -> str:
-    return f"{t(lang, f'aud_{audience}')}\n" if audience else ""
+def _audience_line(audience: str | None, lang: str, note: str | None = None) -> str:
+    """'🎓 Студент' or '✍️ Бошқа: «2 нафар ишчи»' on its own line, or nothing."""
+    if not audience:
+        return ""
+    label = t(lang, f"aud_{audience}")
+    return f"{label}: «{esc(note)}»\n" if note else f"{label}\n"
 
 
 async def request_price(
     message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
-    prop: Property, client: TgUser, audience: str | None = None,
+    prop: Property, client: TgUser, audience: str | None = None, note: str | None = None,
 ) -> None:
     """«💰 Нархини билиш» on a property card."""
     def render(admin_language: str) -> str:
         return t(
             admin_language, "adm_price_request",
             emoji=KIND_EMOJI.get(prop.kind, "🏠"), name=esc(prop.name), district=esc(prop.district or "—"),
-            audience=_audience_line(audience, admin_language),
+            audience=_audience_line(audience, admin_language, note),
             client=client_line(client.id, client.full_name, client.username, admin_language),
         )
 
@@ -112,14 +116,14 @@ async def request_price(
 
 async def request_place(
     message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
-    kind: str, district: str, audience: str, client: TgUser,
+    kind: str, district: str, audience: str, client: TgUser, note: str | None = None,
 ) -> None:
     """«📩 Сўров юбориш»: no suitable place in the district, the admin will look for one."""
     def render(admin_language: str) -> str:
         return t(
             admin_language, "adm_place_request",
             kind=kind_title(kind, admin_language), district=esc(district or "—"),
-            audience=_audience_line(audience, admin_language),
+            audience=_audience_line(audience, admin_language, note),
             client=client_line(client.id, client.full_name, client.username, admin_language),
         )
 
