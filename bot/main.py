@@ -79,15 +79,34 @@ async def set_commands(bot: Bot, settings: Settings) -> None:
             logger.info("Admin %s has not started the bot yet — the /admin command menu is skipped", admin_id)
 
 
+# Descriptions set by earlier versions of this bot; they are replaced with the current texts.
+PREVIOUS_DESCRIPTIONS = frozenset({
+    "🇹🇷 Истанбулда яшаш жойи ва трансфер.\n\n🏨 Ҳостел, квартира ва уйларни бронь қилинг\n"
+    "🚖 Аэропортдан кутиб олиш ва кузатиш\nℹ️ Шаҳар бўйича фойдали маълумотлар\n"
+    "💬 Менежер билан тўғридан-тўғри алоқа\n\nБошлаш учун пастдаги тугмани босинг 👇",
+    "🇹🇷 Жильё и трансфер в Стамбуле.\n\n🏨 Бронирование хостелов, квартир и домов\n"
+    "🚖 Встреча в аэропорту и проводы\nℹ️ Полезная информация о городе\n"
+    "💬 Прямая связь с менеджером\n\nНажмите кнопку ниже, чтобы начать 👇",
+    "🇹🇷 Stays and transfers in Istanbul.\n\n🏨 Book hostels, apartments and houses\n"
+    "🚖 Airport pickup and drop-off\nℹ️ Useful tips about the city\n"
+    "💬 Talk to a manager directly\n\nTap the button below to start 👇",
+})
+PREVIOUS_SHORT_DESCRIPTIONS = frozenset({
+    "Истанбулда ҳостел, квартира, уйлар ва аэропорт трансфери 🏨🚖",
+    "Хостелы, квартиры, дома и трансфер из аэропорта в Стамбуле 🏨🚖",
+    "Hostels, apartments, houses and airport transfers in Istanbul 🏨🚖",
+})
+
+
 async def set_descriptions(bot: Bot, settings: Settings) -> None:
-    """Fill in the bot's description ("What can this bot do?") only where it is still empty,
-    so texts written in @BotFather are never overwritten."""
+    """Fill in the bot's description ("What can this bot do?") where it is empty or still has
+    a text from an earlier version of this bot. Texts written in @BotFather are never overwritten."""
     for language_code, lang in ((None, settings.default_lang), *TELEGRAM_LANGS):
-        current = await bot.get_my_description(language_code=language_code)
-        if not current.description:
+        current = (await bot.get_my_description(language_code=language_code)).description
+        if not current or current in PREVIOUS_DESCRIPTIONS:
             await bot.set_my_description(t(lang, "bot_description"), language_code=language_code)
-        current_short = await bot.get_my_short_description(language_code=language_code)
-        if not current_short.short_description:
+        current_short = (await bot.get_my_short_description(language_code=language_code)).short_description
+        if not current_short or current_short in PREVIOUS_SHORT_DESCRIPTIONS:
             await bot.set_my_short_description(t(lang, "bot_short_description"), language_code=language_code)
 
 

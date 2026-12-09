@@ -6,7 +6,7 @@ STRINGS: dict[str, str] = {
         "Hello, <b>{name}</b>! 👋\n\n"
         "Welcome to <b>{brand}</b>!\n\n"
         "Here you can:\n"
-        "🏨 book a hostel, apartment or house in Istanbul,\n"
+        "🏨 browse hostels and 6–12 month apartments in Istanbul,\n"
         "🚖 order an airport pickup or drop-off transfer,\n"
         "ℹ️ get useful tips about the city.\n\n"
         "Choose a section from the menu below 👇"
@@ -24,7 +24,7 @@ STRINGS: dict[str, str] = {
     "error": "⚠️ An unexpected error occurred. Please try again a bit later.",
     "help": (
         "ℹ️ <b>How to use the bot</b>\n\n"
-        "🏨 <b>Stays</b> — browse and book hostels, apartments and houses\n"
+        "🏨 <b>Stays</b> — hostels and 6–12 month apartments; ask the admin for prices\n"
         "🚖 <b>Transfer</b> — airport pickup and drop-off\n"
         "📋 <b>My orders</b> — booking status and cancellation\n"
         "ℹ️ <b>Useful info</b> — tips about Istanbul\n"
@@ -64,16 +64,20 @@ STRINGS: dict[str, str] = {
     # ----------------------------------------------------------- property kinds
     "kind_hostel": "Hostel",
     "kind_apartment": "Apartment",
-    "kind_house": "House",
-    "kinds_hostel": "Hostels",
-    "kinds_apartment": "Apartments",
-    "kinds_house": "Houses",
+    "kinds_hostel": "Hostel",
+    "kinds_apartment": "Apartment (6–12 months)",
     # -------------------------------------------------------------------- stays
-    "stays_empty": (
-        "😔 There is nothing available to book right now. "
-        "Please check back later or contact us: «📞 Contacts»."
-    ),
+    "stays_empty": "😔 There are no places in this section yet. If you have questions, message the admin 👇",
     "stays_choose_kind": "🏨 <b>Stays</b>\n\nWhat type of place are you looking for?",
+    "stays_choose_district": "📍 Which district?",
+    "district_other": "Other area",
+    "btn_price": "💰 Ask the price",
+    "price_request_sent": (
+        "✅ Your request has been sent to the admin: <b>{name}</b>\n\n"
+        "We'll reply here with the price soon. Any other questions? Just write here.\n\n"
+        "When you're done, tap «🏠 Main menu»."
+    ),
+    "booking_off": "Booking in the bot is closed for now. Use «💰 Ask the price» to ask about prices and availability.",
     "card_prices": "💰 <b>Prices (per night):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
     "no_photos": "No photos have been added for this place yet",
@@ -241,6 +245,10 @@ STRINGS: dict[str, str] = {
     "adm_not_found": "Order not found",
     "adm_done": "Done ✅",
     "adm_user_cancelled": "❌ <b>The client cancelled order {code}</b>",
+    "adm_price_request": (
+        "💰 <b>Price request</b>\n{emoji} {name} · 📍 {district}\n{client}\n\n"
+        "<i>To answer, use «Reply» on this message.</i>"
+    ),
     "adm_lookup_usage": "Usage: <code>/b 12</code> — booking, <code>/t 5</code> — transfer",
     # ------------------------------------------------------------------- orders
     "orders_empty": "📋 You have no orders yet.\n\nUse the menu to book a place 🏨 or order a transfer 🚖.",
@@ -376,9 +384,9 @@ STRINGS: dict[str, str] = {
         "<b>Address:</b> {address}\n"
         "<b>Location:</b> {location}\n"
         "<b>Photos:</b> {photos}\n"
-        "<b>Description:</b> {desc_langs}\n"
-        "<b>Rooms:</b> {rooms}"
+        "<b>Description:</b> {desc_langs}"
     ),
+    "adm_prop_rooms": "<b>Rooms:</b> {n}",
     "adm_prop_no_rooms": "⚠️ The property is hidden from clients until rooms are added.",
     "adm_active": "🟢 Active — visible to clients",
     "adm_inactive": "🔴 Disabled — hidden from clients",
@@ -438,15 +446,20 @@ STRINGS: dict[str, str] = {
     "adm_btn_clear_location": "🗑 Delete location",
     "adm_btn_skip": "➡️ Skip",
     "adm_new_prop_name": "1️⃣ Type the property name (e.g. Hedef Hostel Laleli):",
-    "adm_new_prop_district": "2️⃣ Type the district or neighbourhood (e.g. Fatih, Laleli):",
+    "adm_new_prop_district": (
+        "2️⃣ Type the district or pick one below (e.g. Laleli).\n\n"
+        "Clients browse places by district, so always spell the same district the same way."
+    ),
     "adm_new_prop_address": "3️⃣ Type the full address:",
     "adm_new_prop_desc": (
-        "4️⃣ Type a short description: amenities, distance to the metro or tram, etc. (up to {max} characters).\n\n"
+        "4️⃣ Type the text about the place — clients will see it on the card: conditions, rules, "
+        "distance to the metro or tram, etc. (up to {max} characters).\n\n"
         "You can add translations later via «✏️ Description»."
     ),
     "adm_prop_created": (
         "✅ Property created! Now add room or bed types — without them the property is hidden from clients."
     ),
+    "adm_prop_created_visible": "✅ The property is created and already visible to clients!",
     "adm_btn_add_room": "➕ Add room",
     "adm_rooms_title": "🛏 <b>{name}</b> — rooms\n\nPrices are per night. «×» is the number of such rooms or beds.",
     "adm_rooms_empty": "No rooms yet.",
@@ -489,11 +502,11 @@ STRINGS: dict[str, str] = {
     # ------------------------------------------ bot profile (plain text, no HTML)
     "bot_description": (
         "🇹🇷 Stays and transfers in Istanbul.\n\n"
-        "🏨 Book hostels, apartments and houses\n"
+        "🏨 Hostels and 6–12 month apartments\n"
         "🚖 Airport pickup and drop-off\n"
         "ℹ️ Useful tips about the city\n"
         "💬 Talk to a manager directly\n\n"
         "Tap the button below to start 👇"
     ),
-    "bot_short_description": "Hostels, apartments, houses and airport transfers in Istanbul 🏨🚖",
+    "bot_short_description": "Hostels, 6–12 month apartments and airport transfers in Istanbul 🏨🚖",
 }

@@ -10,6 +10,7 @@ from aiogram.methods import CopyMessage, ForwardMessage, SendPhoto, SendVenue, S
 from bot.callbacks import (
     AdmCB,
     CalCB,
+    DistrictCB,
     FlowCB,
     KindCB,
     LangCB,
@@ -17,13 +18,13 @@ from bot.callbacks import (
     NumCB,
     OrderCB,
     PropActCB,
-    PropCB,
     RoomCB,
     SupportCB,
     TrCB,
 )
 from bot.handlers.admin import broadcast
 from bot.i18n import t
+from bot.services.catalog import district_key
 from tests.conftest import ADMIN, ADMIN_GROUP, CLIENT, CLIENT2
 from tests.telegram_mock import Telegram, alerts, reply_keyboard, sent_texts
 
@@ -114,45 +115,56 @@ async def test_admin_sees_admin_button_and_can_switch_language(tg):
 # ---------------------------------------------------------------- catalogue
 
 
-async def test_catalogue_kinds_cards_photos_and_map(tg):
+async def test_catalogue_kinds_districts_cards_photos_and_map(tg):
+    db = tg.dp["db"]
+    second = await db.create_property(kind="hostel", name="Second Laleli Hostel", district="  laleli ")
+    await db.create_room(property_id=second, name={UZ: "Ўрин"}, capacity=1, quantity=4, price=12)
     await start(tg, CLIENT)
     await tg.send(CLIENT, t(UZ, "btn_stays"))
-    assert tg.button_texts(CLIENT) == ["🛏 Ҳостеллар (2)", "🏢 Квартиралар (2)", "🏡 Ҳовли уйлар (1)"]
+    assert tg.button_texts(CLIENT) == ["🛏 Ҳостел", "🏢 Квартира (6–12 ой)"]
 
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    # The same district written differently is one button.
+    assert tg.button_texts(CLIENT) == ["📍 Laleli (2)", "📍 Sultanahmet (1)", t(UZ, "btn_back")]
+    await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=district_key("Laleli")))
     card = tg.session.last(CLIENT)
-    assert "Hedef Hostel Laleli" in card.text and "$15" in card.text and "1 / 2" in tg.button_texts(CLIENT)
-    await tg.press(CLIENT, data=PropCB(kind="hostel", i=1))
-    assert "Hedef Hostel Sultanahmet" in tg.session.last(CLIENT).text
+    assert "Hedef Hostel Laleli" in card.text and "$15" in card.text  # booking mode shows prices
+    assert "1 / 2" in tg.button_texts(CLIENT) and t(UZ, "btn_book") in tg.button_texts(CLIENT)
+    await tg.press(CLIENT, text="▶️")
+    assert "Second Laleli Hostel" in tg.session.last(CLIENT).text
     await tg.press(CLIENT, text="▶️")  # wraps around to the first card
     assert "Hedef Hostel Laleli" in tg.session.last(CLIENT).text
 
     requests = await tg.press(CLIENT, text=t(UZ, "btn_map"))
     assert any(isinstance(m, SendVenue) for m in requests)
-    requests = await tg.press(CLIENT, data=PropActCB(act="kinds", pid=0))
+    requests = await tg.press(CLIENT, text=t(UZ, "btn_back"))  # card → districts (the map came after it)
+    assert any(t(UZ, "stays_choose_district") in text for text in sent_texts(requests))
+    requests = await tg.press(CLIENT, text=t(UZ, "btn_back"))  # districts → kinds
     assert t(UZ, "stays_choose_kind") in sent_texts(requests)
 
     # A property with photos is shown as a photo card; navigation swaps the media.
-    db = tg.dp["db"]
-    laleli, sultanahmet = await db.list_properties("hostel")
+    laleli = (await db.list_properties("hostel"))[0]
     await db.update_property(laleli.id, photos=["p1", "p2", "p3"])
-    await db.update_property(sultanahmet.id, photos=["s1"])
-    requests = await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    await db.update_property(second, photos=["s1"])
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    requests = await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=district_key("Laleli")))
     assert any(isinstance(m, SendPhoto) for m in requests)
-    requests = await tg.press(CLIENT, data=PropCB(kind="hostel", i=1))
+    await tg.press(CLIENT, text="▶️")
     assert tg.session.last(CLIENT).photo == "s1"
-    await tg.press(CLIENT, data=PropCB(kind="hostel", i=0))
+    await tg.press(CLIENT, text="◀️")
     requests = await tg.press(CLIENT, text=t(UZ, "btn_photos", n=3))
     assert sum(1 for m in requests if m.__class__.__name__ == "SendMediaGroup") == 1
 
 
 async def test_disabled_property_is_hidden(tg):
     db = tg.dp["db"]
-    for prop in await db.list_properties("house"):
-        await db.update_property(prop.id, is_active=False)
+    for prop in await db.list_properties("apartment"):
+        if prop.district == "Taksim":
+            await db.update_property(prop.id, is_active=False)
     await start(tg, CLIENT)
     await tg.send(CLIENT, t(UZ, "btn_stays"))
-    assert tg.button_texts(CLIENT) == ["🛏 Ҳостеллар (2)", "🏢 Квартиралар (2)"]
+    await tg.press(CLIENT, data=KindCB(kind="apartment"))
+    assert tg.button_texts(CLIENT) == ["📍 Aksaray (1)", t(UZ, "btn_back")]
 
 
 # ------------------------------------------------------------------- booking
@@ -163,6 +175,7 @@ async def test_full_stay_booking_and_admin_confirmation(tg, future):
     await start(tg, CLIENT)
     await tg.send(CLIENT, t(UZ, "btn_stays"))
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=district_key("Laleli")))
     await tg.press(CLIENT, text=t(UZ, "btn_book"))
     prop, dorm = await room_by_price(tg, "Hedef Hostel Laleli", 15)
     await tg.press(CLIENT, data=RoomCB(rid=dorm.id))
@@ -470,8 +483,8 @@ async def test_admin_group_receives_orders_and_moderates(tg_group, future):
     tg = tg_group
     db = tg.dp["db"]
     await start(tg, CLIENT)
-    prop, room = await room_by_price(tg, "Zeytinburnu Garden House", 120)
-    requests = await book_stay(tg, CLIENT, prop.id, room.id, future(4), future(5), guests=6)
+    prop, room = await room_by_price(tg, "Aksaray Family Apartment 2+1", 75)
+    requests = await book_stay(tg, CLIENT, prop.id, room.id, future(4), future(5), guests=5)
     assert any("Янги бронь" in text for text in sent_texts(requests, ADMIN_GROUP))
     [booking] = await db.list_bookings()
 
@@ -538,8 +551,9 @@ async def test_admin_creates_property_with_photos_location_and_room(tg_empty):
     tg = tg_empty
     db = tg.dp["db"]
     await start(tg, ADMIN)
-    requests = await tg.send(ADMIN, t(UZ, "btn_stays"))
-    assert sent_texts(requests) == [t(UZ, "stays_empty")]
+    await tg.send(ADMIN, t(UZ, "btn_stays"))
+    await tg.press(ADMIN, data=KindCB(kind="hostel"))
+    assert t(UZ, "stays_empty") in tg.session.last(ADMIN).text
 
     await tg.send(ADMIN, t(UZ, "btn_admin"))
     await tg.press(ADMIN, data=AdmCB(act="props"))
@@ -566,10 +580,11 @@ async def test_admin_creates_property_with_photos_location_and_room(tg_empty):
     assert prop.photos == ["photo-1", "photo-2"] and (prop.latitude, prop.longitude) == (41.0101, 28.9502)
     assert prop.name == "Test <Hostel> & Co" and prop.description == {UZ: "Шинам ҳостел, метрога яқин."}
 
-    # Without rooms the property is not shown to clients.
+    # In booking mode a property without rooms is not shown to clients.
     await start(tg, CLIENT, lang="uz_latn")
-    requests = await tg.send(CLIENT, t("uz_latn", "btn_stays"))
-    assert sent_texts(requests) == [t("uz_latn", "stays_empty")]
+    await tg.send(CLIENT, t("uz_latn", "btn_stays"))
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    assert t("uz_latn", "stays_empty") in tg.session.last(CLIENT).text
 
     await tg.press(ADMIN, data=AdmCB(act="room_new", id=prop.id))
     await tg.send(ADMIN, "Умумий хонада ўрин")
@@ -581,7 +596,10 @@ async def test_admin_creates_property_with_photos_location_and_room(tg_empty):
     [room] = await db.list_rooms(prop.id)
     assert (room.capacity, room.price, room.quantity) == (1, 19.5, 6)
 
-    requests = await tg.send(CLIENT, t("uz_latn", "btn_stays"))
+    await tg.send(CLIENT, t("uz_latn", "btn_stays"))
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    assert tg.button_texts(CLIENT)[0] == "📍 Fatih, Laleli (1)"
+    requests = await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=district_key("Fatih, Laleli")))
     photo_cards = [m for m in requests if isinstance(m, SendPhoto)]
     assert photo_cards and "Shinam hostel" in photo_cards[0].caption  # Cyrillic text shown in Latin
     assert "Umumiy xonada oʻrin — <b>$19.50</b>" in photo_cards[0].caption

@@ -18,7 +18,7 @@ DEMO_PROPERTIES = [
     {
         "kind": "hostel",
         "name": "Hedef Hostel Laleli",
-        "district": "Fatih, Laleli",
+        "district": "Laleli",
         "address": "Laleli Mah., Fatih / İstanbul",
         "latitude": 41.0094,
         "longitude": 28.9561,
@@ -57,7 +57,7 @@ DEMO_PROPERTIES = [
     {
         "kind": "hostel",
         "name": "Hedef Hostel Sultanahmet",
-        "district": "Fatih, Sultanahmet",
+        "district": "Sultanahmet",
         "address": "Sultanahmet Mah., Fatih / İstanbul",
         "latitude": 41.0055,
         "longitude": 28.9760,
@@ -91,22 +91,22 @@ DEMO_PROPERTIES = [
     {
         "kind": "apartment",
         "name": "Aksaray Family Apartment 2+1",
-        "district": "Fatih, Aksaray",
+        "district": "Aksaray",
         "address": "Aksaray Mah., Fatih / İstanbul",
         "latitude": 41.0105,
         "longitude": 28.9510,
         "description": {
             "uz_cyrl": (
-                "2 та ётоқхона ва меҳмонхонали тўлиқ жиҳозланган квартира (2+1). Ошхона, кир ювиш машинаси, "
-                "кондиционер, Wi-Fi. Оилалар учун қулай, 5 кишигача."
+                "6–12 ойлик ижарага: 2 та ётоқхона ва меҳмонхонали тўлиқ жиҳозланган квартира (2+1). Ошхона, "
+                "кир ювиш машинаси, кондиционер, Wi-Fi. Оилалар учун қулай, 5 кишигача."
             ),
             "ru": (
-                "Полностью меблированная квартира 2+1: две спальни и гостиная. Кухня, стиральная машина, "
-                "кондиционер, Wi-Fi. Удобно для семей, до 5 человек."
+                "Аренда на 6–12 месяцев: полностью меблированная квартира 2+1 — две спальни и гостиная. Кухня, "
+                "стиральная машина, кондиционер, Wi-Fi. Удобно для семей, до 5 человек."
             ),
             "en": (
-                "Fully furnished 2+1 apartment: two bedrooms and a living room. Kitchen, washing machine, "
-                "air conditioning, Wi-Fi. Great for families, up to 5 guests."
+                "For 6–12 month rent: a fully furnished 2+1 apartment with two bedrooms and a living room. Kitchen, "
+                "washing machine, air conditioning, Wi-Fi. Great for families, up to 5 guests."
             ),
         },
         "rooms": [
@@ -120,49 +120,23 @@ DEMO_PROPERTIES = [
     {
         "kind": "apartment",
         "name": "Taksim Studio",
-        "district": "Beyoğlu, Taksim",
+        "district": "Taksim",
         "address": "Taksim, Beyoğlu / İstanbul",
         "latitude": 41.0370,
         "longitude": 28.9850,
         "description": {
-            "uz_cyrl": "Таксим майдони ва Истиқлол кўчаси яқинидаги шинам студия. Икки киши учун, мини-ошхона, Wi-Fi.",
-            "ru": "Уютная студия рядом с площадью Таксим и улицей Истикляль. Для двоих, мини-кухня, Wi-Fi.",
-            "en": "Cosy studio near Taksim Square and İstiklal Avenue. For two, kitchenette, Wi-Fi.",
+            "uz_cyrl": "6–12 ойлик ижарага: Таксим майдони ва Истиқлол кўчаси яқинидаги шинам студия. "
+                       "Икки киши учун, мини-ошхона, Wi-Fi.",
+            "ru": "Аренда на 6–12 месяцев: уютная студия рядом с площадью Таксим и улицей Истикляль. "
+                  "Для двоих, мини-кухня, Wi-Fi.",
+            "en": "For 6–12 month rent: a cosy studio near Taksim Square and İstiklal Avenue. "
+                  "For two, kitchenette, Wi-Fi.",
         },
         "rooms": [
             {
                 "name": {"uz_cyrl": "Студия (2 кишигача)", "ru": "Студия (до 2 человек)",
                          "en": "Studio (up to 2 guests)"},
                 "capacity": 2, "quantity": 2, "price": 55,
-            },
-        ],
-    },
-    {
-        "kind": "house",
-        "name": "Zeytinburnu Garden House",
-        "district": "Zeytinburnu",
-        "address": "Zeytinburnu / İstanbul",
-        "latitude": 40.9940,
-        "longitude": 28.9040,
-        "description": {
-            "uz_cyrl": (
-                "Ҳовлили алоҳида уй: 3 та ётоқхона, катта ошхона, мангал жойи ва автомобил учун жой. "
-                "Катта оилалар ва гуруҳлар учун, 8 кишигача."
-            ),
-            "ru": (
-                "Отдельный дом с двором: 3 спальни, большая кухня, место для мангала и парковка. "
-                "Для больших семей и групп, до 8 человек."
-            ),
-            "en": (
-                "Detached house with a garden: 3 bedrooms, a large kitchen, a barbecue area and parking. "
-                "For big families and groups, up to 8 guests."
-            ),
-        },
-        "rooms": [
-            {
-                "name": {"uz_cyrl": "Бутун уй (8 кишигача)", "ru": "Дом целиком (до 8 человек)",
-                         "en": "Entire house (up to 8 guests)"},
-                "capacity": 8, "quantity": 1, "price": 120,
             },
         ],
     },

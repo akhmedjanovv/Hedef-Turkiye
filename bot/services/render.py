@@ -33,24 +33,32 @@ def status_label(order: Order, lang: str) -> str:
     return t(lang, f"st_{display_status(order)}")
 
 
-def property_card(prop: Property, rooms: list[Room], lang: str, currency: str, *, limit: int) -> str:
-    """Client-facing card. ``limit`` is 1024 for photo captions and 4096 for text messages."""
+def property_card(
+    prop: Property, rooms: list[Room], lang: str, currency: str, *, limit: int, show_prices: bool = True
+) -> str:
+    """Client-facing card: name, district, the admin's text and (in booking mode) prices.
+
+    ``limit`` is 1024 for photo captions and 4096 for text messages.
+    """
     head = f"{KIND_EMOJI.get(prop.kind, '🏠')} <b>{esc(prop.name)}</b>"
     if prop.district:
         head += f"\n📍 {esc(prop.district)}"
-    price_lines = [t(lang, "card_prices")]
-    for room in rooms[:MAX_CARD_ROOMS]:
-        price_lines.append(t(
-            lang, "card_room_line",
-            name=esc(room_title(room, lang)), price=fmt_money(room.price, currency), capacity=room.capacity,
-        ))
-    prices = "\n".join(price_lines)
+    prices = ""
+    if show_prices and rooms:
+        price_lines = [t(lang, "card_prices")]
+        for room in rooms[:MAX_CARD_ROOMS]:
+            price_lines.append(t(
+                lang, "card_room_line",
+                name=esc(room_title(room, lang)), price=fmt_money(room.price, currency), capacity=room.capacity,
+            ))
+        prices = "\n".join(price_lines)
     parts = [head]
     description = localized(prop.description, lang)
     budget = limit - len(head) - len(prices) - 8
     if description and budget > 40:
         parts.append(esc(truncate(description, budget)))
-    parts.append(prices)
+    if prices:
+        parts.append(prices)
     return "\n\n".join(parts)
 
 

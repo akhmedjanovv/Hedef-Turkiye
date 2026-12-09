@@ -177,3 +177,17 @@ async def test_free_units_are_counted_per_night(db):
     assert await db.set_booking_status(third, "cancelled", ("pending", "confirmed"))
     assert await db.free_units(room, d, d + timedelta(days=4)) == 1
     assert not await db.set_booking_status(third, "confirmed", ("pending",))
+
+
+def test_district_key_ignores_case_and_extra_spaces():
+    from bot.services.catalog import district_key, normalize_district
+
+    assert district_key(" Laleli ") == district_key("laleli") != district_key("Aksaray")
+    assert normalize_district("  Fatih ,   Laleli ") == "Fatih , Laleli"
+    assert len(district_key("Очень длинное название района на кириллице")) == 8
+
+
+async def test_old_house_type_becomes_apartment(db):
+    prop_id = await db.create_property(kind="house", name="Old house")
+    await db.migrate()
+    assert (await db.get_property(prop_id)).kind == "apartment"

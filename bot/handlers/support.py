@@ -7,6 +7,7 @@ replying ("Reply") to the forwarded message — the bot copies the answer back.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from aiogram import Bot, F, Router
@@ -14,15 +15,18 @@ from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, ReactionTypeEmoji
+from aiogram.types import User as TgUser
 
 from bot.callbacks import SupportCB
 from bot.config import Settings
-from bot.db import Database
+from bot.constants import KIND_EMOJI, PRICE_REQUEST_COOLDOWN
+from bot.db import Database, Property
 from bot.i18n import normalize_lang, t
 from bot.keyboards import support_kb
 from bot.services.notify import admin_lang
 from bot.services.render import client_line
 from bot.states import SupportStates
+from bot.utils import esc
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +36,13 @@ router.message.filter(F.chat.type == ChatType.PRIVATE)
 # Registered before everything else so admin replies are never taken for other input.
 reply_router = Router(name="support_reply")
 
+# (client id, property id) → when admins were last told about this price request.
+_price_requests: dict[tuple[int, int], float] = {}
+
+
+def reset_price_requests() -> None:
+    _price_requests.clear()
+
 
 @router.callback_query(SupportCB.filter(F.act == "start"))
 async def start_support(cb: CallbackQuery, state: FSMContext, lang: str) -> None:
@@ -39,6 +50,43 @@ async def start_support(cb: CallbackQuery, state: FSMContext, lang: str) -> None
     await state.set_state(SupportStates.chatting)
     await state.update_data(header_sent=False)
     await cb.message.answer(t(lang, "support_intro"), reply_markup=support_kb(lang))
+
+
+async def request_price(
+    message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
+    prop: Property, client: TgUser,
+) -> None:
+    """«💰 Нархини билиш»: tell the admins which place the client asks about and open a chat with them.
+
+    The admin answers by replying to that notification; the answer reaches the client in the bot.
+    """
+    key = (client.id, prop.id)
+    asked_at = _price_requests.get(key)
+    delivered = asked_at is not None and time.monotonic() - asked_at < PRICE_REQUEST_COOLDOWN
+    if not delivered:  # don't notify admins twice about the same question
+        for chat_id in settings.notification_targets():
+            admin_language = await admin_lang(db, settings, chat_id)
+            text = t(
+                admin_language, "adm_price_request",
+                emoji=KIND_EMOJI.get(prop.kind, "🏠"), name=esc(prop.name), district=esc(prop.district or "—"),
+                client=client_line(client.id, client.full_name, client.username, admin_language),
+            )
+            try:
+                sent = await bot.send_message(chat_id, text)
+            except TelegramAPIError as error:
+                logger.warning("Cannot send a price request to %s: %s", chat_id, error)
+                continue
+            await db.add_support_link(chat_id, sent.message_id, client.id)
+            delivered = True
+        if delivered:
+            _price_requests[key] = time.monotonic()
+    if not delivered:
+        await message.answer(t(lang, "support_unavailable"))
+        return
+    # Further messages from the client go to the same admins, without a second header.
+    await state.set_state(SupportStates.chatting)
+    await state.update_data(header_sent=True)
+    await message.answer(t(lang, "price_request_sent", name=esc(prop.name)), reply_markup=support_kb(lang))
 
 
 @router.message(SupportStates.chatting)

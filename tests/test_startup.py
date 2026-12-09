@@ -32,3 +32,17 @@ async def test_prepare_bot_without_webhook_does_not_delete_it():
     session = MockSession()
     await prepare_bot(make_bot(session), make_settings())
     assert not any(type(m).__name__ == "DeleteWebhook" for m in session.requests)
+
+
+async def test_prepare_bot_replaces_descriptions_from_older_versions():
+    from bot.main import PREVIOUS_DESCRIPTIONS, PREVIOUS_SHORT_DESCRIPTIONS
+
+    session = MockSession()
+    session.descriptions[None] = next(text for text in PREVIOUS_DESCRIPTIONS if "Истанбулда" in text)
+    session.descriptions["ru"] = "Своё описание"  # written by the owner in @BotFather
+    session.short_descriptions["en"] = next(text for text in PREVIOUS_SHORT_DESCRIPTIONS if "Hostels" in text)
+    await prepare_bot(make_bot(session), make_settings())
+    assert session.descriptions[None] == t("uz_cyrl", "bot_description")
+    assert "бронь" not in session.descriptions[None]
+    assert session.descriptions["ru"] == "Своё описание"
+    assert session.short_descriptions["en"] == t("en", "bot_short_description")

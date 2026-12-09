@@ -63,6 +63,8 @@ class Settings:
     office_lon: float | None = None
     working_hours: str = "24/7"
     seed_demo: bool = True
+    # Off: clients browse places and ask the admin for prices. On: prices and booking in the bot.
+    booking_enabled: bool = False
 
     @property
     def telegram_url(self) -> str | None:
@@ -113,4 +115,5 @@ class Settings:
             office_lon=_optional_float(env("OFFICE_LON", "")),
             working_hours=env("WORKING_HOURS", "").strip() or "24/7",
             seed_demo=_bool(env("SEED_DEMO_DATA", ""), True),
+            booking_enabled=_bool(env("BOOKING_ENABLED", ""), False),
         )

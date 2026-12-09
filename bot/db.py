@@ -378,6 +378,12 @@ class Database:
             await self._conn.execute("PRAGMA journal_mode = WAL")
         await self._conn.executescript(SCHEMA)
         await self._conn.commit()
+        await self.migrate()
+
+    async def migrate(self) -> None:
+        """Bring data written by older versions of the bot up to date."""
+        # The separate «house» type was merged into apartments.
+        await self._write(f"UPDATE properties SET kind = 'apartment' WHERE kind NOT IN {PROPERTY_KINDS}")
 
     async def close(self) -> None:
         if self._conn is not None:

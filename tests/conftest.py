@@ -8,6 +8,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from bot.config import Settings
 from bot.db import Database
+from bot.handlers import support
 from bot.handlers.admin import broadcast
 from bot.i18n import set_default_lang
 from bot.main import create_dispatcher
@@ -30,6 +31,7 @@ def make_settings(**overrides) -> Settings:
         bot_token="42:TEST", admin_ids=frozenset({ADMIN}), admin_chat_id=None, currency="$",
         contact_phone="+90 555 000 00 00", contact_telegram="hedef_manager", contact_whatsapp="+90 555 000 00 00",
         contact_instagram="hedef.turkiye", office_address="Laleli, Fatih", office_lat=41.0094, office_lon=28.9561,
+        booking_enabled=True,
     )
     values.update(overrides)
     return Settings(**values)
@@ -52,6 +54,7 @@ async def seeded_db(db):
 async def _telegram(database: Database, settings: Settings) -> Telegram:
     set_default_lang(settings.default_lang)
     broadcast.SEND_DELAY = 0
+    support.reset_price_requests()
     _DISPATCHER["db"] = database
     _DISPATCHER["settings"] = settings
     _DISPATCHER.fsm.storage = MemoryStorage()
@@ -77,6 +80,14 @@ async def tg_group(seeded_db):
 @pytest_asyncio.fixture
 async def tg_empty(db):
     telegram = await _telegram(db, make_settings())
+    yield telegram
+    telegram.close()
+
+
+@pytest_asyncio.fixture
+async def tg_catalog(seeded_db):
+    """The production default: browse places and ask the admin for prices, booking off."""
+    telegram = await _telegram(seeded_db, make_settings(booking_enabled=False))
     yield telegram
     telegram.close()
 

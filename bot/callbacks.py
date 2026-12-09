@@ -20,15 +20,21 @@ class KindCB(CallbackData, prefix="kind"):
     kind: str
 
 
-class PropCB(CallbackData, prefix="prop"):
-    """Property carousel position: kind ('all' or a property kind) + index."""
+class DistrictCB(CallbackData, prefix="dist"):
+    kind: str
+    d: str  # short stable key of the district name (see services/catalog.py)
+
+
+class CardCB(CallbackData, prefix="card"):
+    """Property carousel position inside one district."""
 
     kind: str
+    d: str
     i: int
 
 
 class PropActCB(CallbackData, prefix="pact"):
-    act: str  # book / photos / map / kinds
+    act: str  # price / book / photos / map / districts / kinds
     pid: int
 
 

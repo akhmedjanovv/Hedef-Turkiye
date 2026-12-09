@@ -15,9 +15,11 @@ LANG_SHORT = {"uz_cyrl": "Ўз", "uz_latn": "Oʻz", "ru": "Ру", "en": "En"}
 # Turkey uses UTC+3 all year round (no daylight saving time since 2016).
 TZ = timezone(timedelta(hours=3))
 
-# Accommodation
-PROPERTY_KINDS = ("hostel", "apartment", "house")
-KIND_EMOJI = {"hostel": "🛏", "apartment": "🏢", "house": "🏡"}
+# Accommodation: hostels and long-term (6–12 month) apartments
+PROPERTY_KINDS = ("hostel", "apartment")
+KIND_EMOJI = {"hostel": "🛏", "apartment": "🏢"}
+# A client asking the price of the same place again within this time doesn't re-notify admins.
+PRICE_REQUEST_COOLDOWN = 5 * 60
 
 # Transfers
 AIRPORTS = {
@@ -55,5 +57,5 @@ BOOKING_HORIZON_DAYS = 365
 MAX_NIGHTS = 90
 MAX_GUESTS = 20
 MAX_PHOTOS = 10
-MAX_DESCRIPTION = 700
+MAX_DESCRIPTION = 900
 MAX_COMMENT = 500

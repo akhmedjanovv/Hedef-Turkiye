@@ -1,4 +1,9 @@
-"""Accommodation: catalogue of hostels / apartments / houses and the date & guest steps of a booking."""
+"""🏨 Accommodation: hostel or apartment → district → property cards.
+
+Clients ask the admin for prices with «💰 Нархини билиш». The booking flow below
+(room type → dates → guests → contact details) is kept for later and works only
+when BOOKING_ENABLED=1.
+"""
 
 from __future__ import annotations
 
@@ -6,20 +11,21 @@ import logging
 from datetime import date, timedelta
 from typing import Any
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from bot.callbacks import NOOP, CalCB, FlowCB, KindCB, NumCB, PropActCB, PropCB, RoomCB
+from bot.callbacks import NOOP, CalCB, CardCB, DistrictCB, FlowCB, KindCB, NumCB, PropActCB, RoomCB, SupportCB
 from bot.config import Settings
-from bot.constants import BOOKING_HORIZON_DAYS, KIND_EMOJI, MAX_GUESTS, MAX_NIGHTS
+from bot.constants import BOOKING_HORIZON_DAYS, KIND_EMOJI, MAX_GUESTS, MAX_NIGHTS, PROPERTY_KINDS
 from bot.datepicker import calendar_kb, picked_date
 from bot.db import Database, Property, Room, User
-from bot.handlers import checkout
+from bot.handlers import checkout, support
 from bot.i18n import plural, t
 from bot.keyboards import nav_row, numbers_kb
+from bot.services.catalog import district_title, districts
 from bot.services.messages import edit_markup, edit_or_send, safe_delete
 from bot.services.render import property_card, room_title
 from bot.states import StayStates
@@ -32,62 +38,89 @@ CAPTION_LIMIT = 1024
 TEXT_LIMIT = 4096
 
 
-# ------------------------------------------------------------------- catalogue
+def _kind_title(kind: str, lang: str) -> str:
+    return f"{KIND_EMOJI[kind]} {t(lang, f'kinds_{kind}')}"
 
 
-async def open_catalog(
-    message: Message, db: Database, lang: str, settings: Settings, *, edit: bool = False
-) -> None:
-    """Entry point of the 🏨 section: choose a property type, or go straight to the cards."""
-    counts = await db.bookable_kind_counts()
-    if len(counts) == 1:
-        await show_property(message, db, lang, settings, next(iter(counts)), 0, edit=edit)
-        return
-    if not counts:
-        text, markup = t(lang, "stays_empty"), None
-    else:
-        builder = InlineKeyboardBuilder()
-        for kind, count in counts.items():
-            builder.button(
-                text=f"{KIND_EMOJI[kind]} {t(lang, f'kinds_{kind}')} ({count})", callback_data=KindCB(kind=kind)
-            )
-        builder.adjust(1)
-        text, markup = t(lang, "stays_choose_kind"), builder.as_markup()
+# ---------------------------------------------------- step 1: hostel or apartment
+
+
+async def open_catalog(message: Message, lang: str, *, edit: bool = False) -> None:
+    """Entry point of the 🏨 section."""
+    builder = InlineKeyboardBuilder()
+    for kind in PROPERTY_KINDS:
+        builder.button(text=_kind_title(kind, lang), callback_data=KindCB(kind=kind))
+    builder.adjust(1)
+    text = t(lang, "stays_choose_kind")
     if edit:
-        await edit_or_send(message, text, markup)
+        await edit_or_send(message, text, builder.as_markup())
     else:
-        await message.answer(text, reply_markup=markup)
+        await message.answer(text, reply_markup=builder.as_markup())
+
+
+# ------------------------------------------------------- step 2: which district
+
+
+async def show_districts(
+    message: Message, db: Database, lang: str, settings: Settings, kind: str, *, edit: bool = True
+) -> None:
+    groups = await districts(db, kind, require_rooms=settings.booking_enabled)
+    builder = InlineKeyboardBuilder()
+    if groups:
+        question = t(lang, "stays_choose_district")
+        for group in groups:
+            builder.button(
+                text=f"📍 {district_title(group, lang)} ({len(group.properties)})",
+                callback_data=DistrictCB(kind=kind, d=group.key),
+            )
+    else:
+        question = t(lang, "stays_empty")
+        builder.button(text=t(lang, "btn_write_manager"), callback_data=SupportCB(act="start"))
+    builder.button(text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0))
+    builder.adjust(1)
+    text = f"<b>{_kind_title(kind, lang)}</b>\n\n{question}"
+    if edit:
+        await edit_or_send(message, text, builder.as_markup())
+    else:
+        await message.answer(text, reply_markup=builder.as_markup())
+
+
+# ------------------------------------------------- step 3: cards of one district
 
 
 async def show_property(
-    message: Message, db: Database, lang: str, settings: Settings, kind: str, index: int, *, edit: bool
+    message: Message, db: Database, lang: str, settings: Settings, kind: str, key: str, index: int, *, edit: bool
 ) -> None:
-    """Property card with photo, description, prices and ◀️ ▶️ navigation."""
-    properties = await db.list_properties(kind, bookable_only=True)
-    if not properties:
-        await open_catalog(message, db, lang, settings, edit=edit)
+    """Property card: photo, name, district, the admin's text and ◀️ ▶️ between places of the district."""
+    groups = await districts(db, kind, require_rooms=settings.booking_enabled)
+    group = next((group for group in groups if group.key == key), None)
+    if group is None:  # the district was renamed or emptied meanwhile
+        await show_districts(message, db, lang, settings, kind, edit=edit)
         return
-    index %= len(properties)
-    prop = properties[index]
-    rooms = await db.list_rooms(prop.id)
+    index %= len(group.properties)
+    prop = group.properties[index]
+    rooms = await db.list_rooms(prop.id) if settings.booking_enabled else []
     photo = prop.photos[0] if prop.photos else None
-    text = property_card(prop, rooms, lang, settings.currency, limit=CAPTION_LIMIT if photo else TEXT_LIMIT)
-    several_kinds = len(await db.bookable_kind_counts()) > 1
-    markup = _card_kb(lang, prop, kind, index, len(properties), show_back=several_kinds)
+    text = property_card(
+        prop, rooms, lang, settings.currency,
+        limit=CAPTION_LIMIT if photo else TEXT_LIMIT, show_prices=settings.booking_enabled,
+    )
+    markup = _card_kb(lang, prop, kind, key, index, len(group.properties), booking=settings.booking_enabled)
     await _show_card(message, text, markup, photo, edit=edit)
 
 
-def _card_kb(lang: str, prop: Property, kind: str, index: int, total: int, *, show_back: bool) -> InlineKeyboardMarkup:
+def _card_kb(
+    lang: str, prop: Property, kind: str, key: str, index: int, total: int, *, booking: bool
+) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if total > 1:
         rows.append([
-            InlineKeyboardButton(text="◀️", callback_data=PropCB(kind=kind, i=(index - 1) % total).pack()),
+            InlineKeyboardButton(text="◀️", callback_data=CardCB(kind=kind, d=key, i=(index - 1) % total).pack()),
             InlineKeyboardButton(text=f"{index + 1} / {total}", callback_data=NOOP),
-            InlineKeyboardButton(text="▶️", callback_data=PropCB(kind=kind, i=(index + 1) % total).pack()),
+            InlineKeyboardButton(text="▶️", callback_data=CardCB(kind=kind, d=key, i=(index + 1) % total).pack()),
         ])
-    rows.append([InlineKeyboardButton(
-        text=t(lang, "btn_book"), callback_data=PropActCB(act="book", pid=prop.id).pack()
-    )])
+    text_key, act = ("btn_book", "book") if booking else ("btn_price", "price")
+    rows.append([InlineKeyboardButton(text=t(lang, text_key), callback_data=PropActCB(act=act, pid=prop.id).pack())])
     extra = []
     if len(prop.photos) > 1:
         extra.append(InlineKeyboardButton(
@@ -99,10 +132,9 @@ def _card_kb(lang: str, prop: Property, kind: str, index: int, total: int, *, sh
         ))
     if extra:
         rows.append(extra)
-    if show_back:
-        rows.append([InlineKeyboardButton(
-            text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0).pack()
-        )])
+    rows.append([InlineKeyboardButton(
+        text=t(lang, "btn_back"), callback_data=PropActCB(act="districts", pid=prop.id).pack()
+    )])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -134,19 +166,61 @@ async def _show_card(
 @router.callback_query(KindCB.filter())
 async def on_kind(cb: CallbackQuery, callback_data: KindCB, db: Database, lang: str, settings: Settings) -> None:
     await cb.answer()
-    await show_property(cb.message, db, lang, settings, callback_data.kind, 0, edit=True)
+    if callback_data.kind not in PROPERTY_KINDS:  # a button from an older version of the menu
+        await open_catalog(cb.message, lang, edit=True)
+        return
+    await show_districts(cb.message, db, lang, settings, callback_data.kind)
 
 
-@router.callback_query(PropCB.filter())
-async def on_navigate(cb: CallbackQuery, callback_data: PropCB, db: Database, lang: str, settings: Settings) -> None:
+@router.callback_query(DistrictCB.filter())
+async def on_district(
+    cb: CallbackQuery, callback_data: DistrictCB, db: Database, lang: str, settings: Settings
+) -> None:
     await cb.answer()
-    await show_property(cb.message, db, lang, settings, callback_data.kind, callback_data.i, edit=True)
+    if callback_data.kind not in PROPERTY_KINDS:
+        await open_catalog(cb.message, lang, edit=True)
+        return
+    await show_property(cb.message, db, lang, settings, callback_data.kind, callback_data.d, 0, edit=True)
+
+
+@router.callback_query(CardCB.filter())
+async def on_navigate(cb: CallbackQuery, callback_data: CardCB, db: Database, lang: str, settings: Settings) -> None:
+    await cb.answer()
+    if callback_data.kind not in PROPERTY_KINDS:
+        await open_catalog(cb.message, lang, edit=True)
+        return
+    await show_property(cb.message, db, lang, settings, callback_data.kind, callback_data.d, callback_data.i, edit=True)
 
 
 @router.callback_query(PropActCB.filter(F.act == "kinds"))
-async def on_back_to_kinds(cb: CallbackQuery, db: Database, lang: str, settings: Settings) -> None:
+async def on_back_to_kinds(cb: CallbackQuery, lang: str) -> None:
     await cb.answer()
-    await open_catalog(cb.message, db, lang, settings, edit=True)
+    await open_catalog(cb.message, lang, edit=True)
+
+
+@router.callback_query(PropActCB.filter(F.act == "districts"))
+async def on_back_to_districts(
+    cb: CallbackQuery, callback_data: PropActCB, db: Database, lang: str, settings: Settings
+) -> None:
+    await cb.answer()
+    prop = await db.get_property(callback_data.pid)
+    if prop is None or prop.kind not in PROPERTY_KINDS:
+        await open_catalog(cb.message, lang, edit=True)
+        return
+    await show_districts(cb.message, db, lang, settings, prop.kind)
+
+
+@router.callback_query(PropActCB.filter(F.act == "price"))
+async def on_price(
+    cb: CallbackQuery, callback_data: PropActCB, state: FSMContext, db: Database, lang: str, settings: Settings,
+    bot: Bot,
+) -> None:
+    prop = await db.get_property(callback_data.pid)
+    if prop is None or not prop.is_active:
+        await cb.answer(t(lang, "not_available"), show_alert=True)
+        return
+    await cb.answer()
+    await support.request_price(cb.message, state, lang, db, settings, bot, prop, cb.from_user)
 
 
 @router.callback_query(PropActCB.filter(F.act == "photos"))
@@ -197,6 +271,9 @@ def _rooms_kb(lang: str, rooms: list[Room], currency: str) -> InlineKeyboardMark
 async def on_book(
     cb: CallbackQuery, callback_data: PropActCB, db: Database, lang: str, state: FSMContext, settings: Settings
 ) -> None:
+    if not settings.booking_enabled:
+        await cb.answer(t(lang, "booking_off"), show_alert=True)
+        return
     prop = await db.get_property(callback_data.pid)
     rooms = await db.list_rooms(prop.id) if prop and prop.is_active else []
     if not rooms:
@@ -213,7 +290,12 @@ async def on_book(
 
 
 @router.callback_query(RoomCB.filter())
-async def on_room(cb: CallbackQuery, callback_data: RoomCB, db: Database, lang: str, state: FSMContext) -> None:
+async def on_room(
+    cb: CallbackQuery, callback_data: RoomCB, db: Database, lang: str, state: FSMContext, settings: Settings
+) -> None:
+    if not settings.booking_enabled:
+        await cb.answer(t(lang, "booking_off"), show_alert=True)
+        return
     room = await db.get_room(callback_data.rid)
     prop = await db.get_property(room.property_id) if room else None
     if room is None or prop is None or not room.is_active or not prop.is_active:

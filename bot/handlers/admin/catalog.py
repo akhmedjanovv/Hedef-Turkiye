@@ -1,4 +1,4 @@
-"""Admin: properties (hostels / apartments / houses) and their room or bed types."""
+"""Admin: properties (hostels and long-term apartments) and their room or bed types."""
 
 from __future__ import annotations
 
@@ -6,7 +6,14 @@ from aiogram import F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.callbacks import AdmCB
@@ -16,6 +23,7 @@ from bot.db import Database
 from bot.i18n import t
 from bot.keyboards import cancel_kb, main_menu_kb
 from bot.middlewares import IsAdmin
+from bot.services.catalog import known_districts, normalize_district
 from bot.services.messages import edit_markup, edit_or_send
 from bot.services.render import property_card, room_title
 from bot.states import AdminStates, NewPropertyStates, NewRoomStates
@@ -65,6 +73,12 @@ def _kinds_kb(lang: str, act: str, obj_id: int, back: AdmCB) -> InlineKeyboardMa
     return builder.as_markup()
 
 
+async def _district_kb(db: Database, lang: str) -> ReplyKeyboardMarkup:
+    rows = [[KeyboardButton(text=name)] for name in (await known_districts(db))[:20]]
+    rows.append([KeyboardButton(text=t(lang, "btn_cancel"))])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
 async def _saved(message: Message, state: FSMContext, lang: str, key: str = "adm_saved") -> None:
     await state.clear()
     await message.answer(t(lang, key), reply_markup=main_menu_kb(lang, True))
@@ -101,7 +115,7 @@ async def on_props(cb: CallbackQuery, state: FSMContext, db: Database, lang: str
 # ------------------------------------------------------------- property card
 
 
-async def _prop_view(db: Database, lang: str, prop_id: int) -> View | None:
+async def _prop_view(db: Database, lang: str, prop_id: int, *, booking: bool) -> View | None:
     prop = await db.get_property(prop_id)
     if prop is None:
         return None
@@ -112,14 +126,17 @@ async def _prop_view(db: Database, lang: str, prop_id: int) -> View | None:
         status=t(lang, "adm_active" if prop.is_active else "adm_inactive"),
         kind=t(lang, f"kind_{prop.kind}"), district=esc(prop.district) or "—", address=esc(prop.address) or "—",
         location="✅" if prop.has_location else "—", photos=len(prop.photos),
-        desc_langs=_lang_status(prop.description), rooms=len(rooms),
+        desc_langs=_lang_status(prop.description),
     )
-    if not any(room.is_active for room in rooms):
-        text += "\n\n" + t(lang, "adm_prop_no_rooms")
+    if booking:
+        text += "\n" + t(lang, "adm_prop_rooms", n=len(rooms))
+        if not any(room.is_active for room in rooms):
+            text += "\n\n" + t(lang, "adm_prop_no_rooms")
     builder = InlineKeyboardBuilder()
     for field in ("name", "kind", "district", "address", "desc", "photos", "loc"):
         builder.button(text=t(lang, f"adm_btn_edit_{field}"), callback_data=AdmCB(act="pe", id=prop.id, val=field))
-    builder.button(text=t(lang, "adm_btn_rooms", n=len(rooms)), callback_data=AdmCB(act="rooms", id=prop.id))
+    if booking:
+        builder.button(text=t(lang, "adm_btn_rooms", n=len(rooms)), callback_data=AdmCB(act="rooms", id=prop.id))
     builder.button(text=t(lang, "adm_btn_preview"), callback_data=AdmCB(act="ppreview", id=prop.id))
     builder.button(
         text=t(lang, "adm_btn_disable" if prop.is_active else "adm_btn_enable"),
@@ -131,8 +148,8 @@ async def _prop_view(db: Database, lang: str, prop_id: int) -> View | None:
     return text, builder.as_markup()
 
 
-async def send_prop_view(message: Message, db: Database, lang: str, prop_id: int) -> None:
-    view = await _prop_view(db, lang, prop_id)
+async def send_prop_view(message: Message, db: Database, lang: str, prop_id: int, *, booking: bool) -> None:
+    view = await _prop_view(db, lang, prop_id, booking=booking)
     if view is None:
         await message.answer(t(lang, "adm_missing"))
         return
@@ -140,9 +157,11 @@ async def send_prop_view(message: Message, db: Database, lang: str, prop_id: int
 
 
 @router.callback_query(AdmCB.filter(F.act == "prop"))
-async def on_prop(cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str) -> None:
+async def on_prop(
+    cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
     await state.clear()
-    view = await _prop_view(db, lang, callback_data.id)
+    view = await _prop_view(db, lang, callback_data.id, booking=settings.booking_enabled)
     if view is None:
         await _missing(cb, lang)
         return
@@ -156,27 +175,30 @@ async def on_preview(cb: CallbackQuery, callback_data: AdmCB, db: Database, lang
     if prop is None:
         await _missing(cb, lang)
         return
-    rooms = await db.list_rooms(prop.id)
+    booking = settings.booking_enabled
+    rooms = await db.list_rooms(prop.id) if booking else []
     await cb.answer()
     if prop.photos:
         try:
-            caption = property_card(prop, rooms, lang, settings.currency, limit=1024)
+            caption = property_card(prop, rooms, lang, settings.currency, limit=1024, show_prices=booking)
             await cb.message.answer_photo(prop.photos[0], caption=caption)
             return
         except TelegramBadRequest:
             pass
-    await cb.message.answer(property_card(prop, rooms, lang, settings.currency, limit=4096))
+    await cb.message.answer(property_card(prop, rooms, lang, settings.currency, limit=4096, show_prices=booking))
 
 
 @router.callback_query(AdmCB.filter(F.act == "ptoggle"))
-async def on_prop_toggle(cb: CallbackQuery, callback_data: AdmCB, db: Database, lang: str) -> None:
+async def on_prop_toggle(
+    cb: CallbackQuery, callback_data: AdmCB, db: Database, lang: str, settings: Settings
+) -> None:
     prop = await db.get_property(callback_data.id)
     if prop is None:
         await _missing(cb, lang)
         return
     await db.update_property(prop.id, is_active=not prop.is_active)
     await cb.answer(t(lang, "adm_saved"))
-    await edit_or_send(cb.message, *(await _prop_view(db, lang, prop.id)))
+    await edit_or_send(cb.message, *(await _prop_view(db, lang, prop.id, booking=settings.booking_enabled)))
 
 
 @router.callback_query(AdmCB.filter(F.act == "pdel"))
@@ -215,8 +237,9 @@ async def on_prop_edit(cb: CallbackQuery, callback_data: AdmCB, state: FSMContex
     if field in TEXT_LIMITS:
         await state.set_state(AdminStates.edit_value)
         await state.update_data(obj="prop", id=prop.id, field=field)
+        markup = await _district_kb(db, lang) if field == "district" else cancel_kb(lang)
         await cb.message.answer(
-            t(lang, "adm_ask_value", current=esc(getattr(prop, field)) or "—"), reply_markup=cancel_kb(lang)
+            t(lang, "adm_ask_value", current=esc(getattr(prop, field)) or "—"), reply_markup=markup
         )
     elif field == "kind":
         await edit_or_send(cb.message, t(lang, "adm_choose_kind"), _kinds_kb(lang, "pkind", prop.id, back))
@@ -229,13 +252,15 @@ async def on_prop_edit(cb: CallbackQuery, callback_data: AdmCB, state: FSMContex
 
 
 @router.callback_query(AdmCB.filter(F.act == "pkind"))
-async def on_prop_kind(cb: CallbackQuery, callback_data: AdmCB, db: Database, lang: str) -> None:
+async def on_prop_kind(
+    cb: CallbackQuery, callback_data: AdmCB, db: Database, lang: str, settings: Settings
+) -> None:
     if callback_data.val not in PROPERTY_KINDS or await db.get_property(callback_data.id) is None:
         await _missing(cb, lang)
         return
     await db.update_property(callback_data.id, kind=callback_data.val)
     await cb.answer(t(lang, "adm_saved"))
-    await edit_or_send(cb.message, *(await _prop_view(db, lang, callback_data.id)))
+    await edit_or_send(cb.message, *(await _prop_view(db, lang, callback_data.id, booking=settings.booking_enabled)))
 
 
 @router.callback_query(AdmCB.filter(F.act == "pdesc"))
@@ -270,6 +295,8 @@ async def on_value(message: Message, state: FSMContext, db: Database, lang: str,
             await _saved(message, state, lang, "adm_missing")
             return
         if field in TEXT_LIMITS:
+            if field == "district":
+                text = normalize_district(text)
             if not 1 <= len(text) <= TEXT_LIMITS[field]:
                 await message.answer(t(lang, "adm_too_long", len=len(text), max=TEXT_LIMITS[field]))
                 return
@@ -285,7 +312,7 @@ async def on_value(message: Message, state: FSMContext, db: Database, lang: str,
                 description[code] = text
             await db.update_property(prop.id, description=description)
         await _saved(message, state, lang)
-        await send_prop_view(message, db, lang, prop.id)
+        await send_prop_view(message, db, lang, prop.id, booking=settings.booking_enabled)
         return
 
     if obj == "room":
@@ -361,7 +388,9 @@ async def on_not_photo(message: Message, lang: str) -> None:
 
 
 @router.callback_query(AdmCB.filter(F.act == "photos_done"))
-async def on_photos_done(cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str) -> None:
+async def on_photos_done(
+    cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
     prop_id = callback_data.id
     if await db.get_property(prop_id) is None:
         await state.clear()
@@ -381,11 +410,13 @@ async def on_photos_done(cb: CallbackQuery, callback_data: AdmCB, state: FSMCont
     if wizard:
         await _ask_location(cb.message, state, lang, prop_id, wizard=True)
     else:
-        await send_prop_view(cb.message, db, lang, prop_id)
+        await send_prop_view(cb.message, db, lang, prop_id, booking=settings.booking_enabled)
 
 
 @router.callback_query(AdmCB.filter(F.act == "photos_clear"))
-async def on_photos_clear(cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str) -> None:
+async def on_photos_clear(
+    cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
     if await db.get_property(callback_data.id) is None:
         await _missing(cb, lang)
         return
@@ -393,7 +424,7 @@ async def on_photos_clear(cb: CallbackQuery, callback_data: AdmCB, state: FSMCon
     await state.clear()
     await cb.answer(t(lang, "adm_photos_cleared"))
     await edit_markup(cb.message, None)
-    await send_prop_view(cb.message, db, lang, callback_data.id)
+    await send_prop_view(cb.message, db, lang, callback_data.id, booking=settings.booking_enabled)
 
 
 # ------------------------------------------------------- property: location
@@ -413,18 +444,23 @@ async def _ask_location(message: Message, state: FSMContext, lang: str, prop_id:
 
 
 async def _finish_location(
-    message: Message, state: FSMContext, db: Database, lang: str, prop_id: int, *, wizard: bool, notice: str
+    message: Message, state: FSMContext, db: Database, lang: str, prop_id: int, *, wizard: bool, notice: str,
+    booking: bool,
 ) -> None:
     await state.clear()
     await message.answer(notice, reply_markup=main_menu_kb(lang, True))
-    await send_prop_view(message, db, lang, prop_id)
-    if wizard:
+    await send_prop_view(message, db, lang, prop_id, booking=booking)
+    if wizard and not booking:
+        await message.answer(t(lang, "adm_prop_created_visible"))
+    elif wizard:
         builder = InlineKeyboardBuilder()
         builder.button(text=t(lang, "adm_btn_add_room"), callback_data=AdmCB(act="room_new", id=prop_id))
         await message.answer(t(lang, "adm_prop_created"), reply_markup=builder.as_markup())
 
 
-async def _save_location(message: Message, state: FSMContext, db: Database, lang: str, lat: float, lon: float) -> None:
+async def _save_location(
+    message: Message, state: FSMContext, db: Database, lang: str, settings: Settings, lat: float, lon: float
+) -> None:
     data = await state.get_data()
     prop_id = data.get("id")
     if prop_id is None or await db.get_property(prop_id) is None:
@@ -432,22 +468,23 @@ async def _save_location(message: Message, state: FSMContext, db: Database, lang
         return
     await db.update_property(prop_id, latitude=lat, longitude=lon)
     await _finish_location(
-        message, state, db, lang, prop_id, wizard=bool(data.get("wizard")), notice=t(lang, "adm_location_saved")
+        message, state, db, lang, prop_id, wizard=bool(data.get("wizard")), notice=t(lang, "adm_location_saved"),
+        booking=settings.booking_enabled,
     )
 
 
 @router.message(AdminStates.location, F.location)
-async def on_location(message: Message, state: FSMContext, db: Database, lang: str) -> None:
-    await _save_location(message, state, db, lang, message.location.latitude, message.location.longitude)
+async def on_location(message: Message, state: FSMContext, db: Database, lang: str, settings: Settings) -> None:
+    await _save_location(message, state, db, lang, settings, message.location.latitude, message.location.longitude)
 
 
 @router.message(AdminStates.location, F.text)
-async def on_location_text(message: Message, state: FSMContext, db: Database, lang: str) -> None:
+async def on_location_text(message: Message, state: FSMContext, db: Database, lang: str, settings: Settings) -> None:
     coords = parse_coords(message.text)
     if coords is None:
         await message.answer(t(lang, "adm_bad_location"))
         return
-    await _save_location(message, state, db, lang, *coords)
+    await _save_location(message, state, db, lang, settings, *coords)
 
 
 @router.message(AdminStates.location)
@@ -456,16 +493,21 @@ async def on_location_other(message: Message, lang: str) -> None:
 
 
 @router.callback_query(AdmCB.filter(F.act == "loc_skip"))
-async def on_location_skip(cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str) -> None:
+async def on_location_skip(
+    cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
     await cb.answer()
     await edit_markup(cb.message, None)
     await _finish_location(
-        cb.message, state, db, lang, callback_data.id, wizard=True, notice=t(lang, "adm_location_skipped")
+        cb.message, state, db, lang, callback_data.id, wizard=True, notice=t(lang, "adm_location_skipped"),
+        booking=settings.booking_enabled,
     )
 
 
 @router.callback_query(AdmCB.filter(F.act == "loc_clear"))
-async def on_location_clear(cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str) -> None:
+async def on_location_clear(
+    cb: CallbackQuery, callback_data: AdmCB, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
     if await db.get_property(callback_data.id) is None:
         await _missing(cb, lang)
         return
@@ -473,7 +515,8 @@ async def on_location_clear(cb: CallbackQuery, callback_data: AdmCB, state: FSMC
     await cb.answer()
     await edit_markup(cb.message, None)
     await _finish_location(
-        cb.message, state, db, lang, callback_data.id, wizard=False, notice=t(lang, "adm_location_cleared")
+        cb.message, state, db, lang, callback_data.id, wizard=False, notice=t(lang, "adm_location_cleared"),
+        booking=settings.booking_enabled,
     )
 
 
@@ -500,8 +543,11 @@ async def on_new_property_kind(cb: CallbackQuery, callback_data: AdmCB, state: F
     await cb.message.answer(t(lang, "adm_new_prop_name"), reply_markup=cancel_kb(lang))
 
 
-async def _take_text(message: Message, state: FSMContext, lang: str, key: str, limit: int, minimum: int = 1) -> bool:
-    text = message.text.strip()
+async def _take_text(
+    message: Message, state: FSMContext, lang: str, key: str, limit: int, minimum: int = 1,
+    *, one_line: bool = False,
+) -> bool:
+    text = normalize_district(message.text) if one_line else message.text.strip()
     if not minimum <= len(text) <= limit:
         await message.answer(t(lang, "adm_too_long", len=len(text), max=limit))
         return False
@@ -510,17 +556,17 @@ async def _take_text(message: Message, state: FSMContext, lang: str, key: str, l
 
 
 @router.message(NewPropertyStates.name, F.text)
-async def new_prop_name(message: Message, state: FSMContext, lang: str) -> None:
+async def new_prop_name(message: Message, state: FSMContext, db: Database, lang: str) -> None:
     if await _take_text(message, state, lang, "name", TEXT_LIMITS["name"], minimum=2):
         await state.set_state(NewPropertyStates.district)
-        await message.answer(t(lang, "adm_new_prop_district"))
+        await message.answer(t(lang, "adm_new_prop_district"), reply_markup=await _district_kb(db, lang))
 
 
 @router.message(NewPropertyStates.district, F.text)
 async def new_prop_district(message: Message, state: FSMContext, lang: str) -> None:
-    if await _take_text(message, state, lang, "district", TEXT_LIMITS["district"]):
+    if await _take_text(message, state, lang, "district", TEXT_LIMITS["district"], one_line=True):
         await state.set_state(NewPropertyStates.address)
-        await message.answer(t(lang, "adm_new_prop_address"))
+        await message.answer(t(lang, "adm_new_prop_address"), reply_markup=cancel_kb(lang))
 
 
 @router.message(NewPropertyStates.address, F.text)

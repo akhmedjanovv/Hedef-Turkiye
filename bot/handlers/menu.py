@@ -64,9 +64,9 @@ async def on_language(
 
 
 @router.message(F.text.in_(texts_of("btn_stays")))
-async def menu_stays(message: Message, state: FSMContext, db: Database, lang: str, settings: Settings) -> None:
+async def menu_stays(message: Message, state: FSMContext, lang: str) -> None:
     await state.clear()
-    await stays.open_catalog(message, db, lang, settings)
+    await stays.open_catalog(message, lang)
 
 
 @router.message(F.text.in_(texts_of("btn_transfer")))
