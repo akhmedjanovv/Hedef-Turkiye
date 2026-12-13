@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Журнал") }}{% endblock %}
+{% block content %}
+{% include "settings/_tabs.html" %}
+<section class="card">
+  <h2>{{ _("Ким нима қилди") }}</h2>
+  {% if rows %}
+  <ul class="list-plain">
+    {% for row in rows %}
+    <li>
+      <div class="grow">
+        <b>{{ row.user_name or '—' }}</b> {{ _(actions.get(row.action, row.action)) }}{% if row.entity != 'user' or row.action != 'login' %}: {{ _(entities.get(row.entity, row.entity)) }}{% if row.entity_id %} №{{ row.entity_id }}{% endif %}{% endif %}
+        {% if row.summary %}<div class="meta"><span>{{ row.summary }}</span></div>{% endif %}
+      </div>
+      <span class="muted small nowrap">{{ row.created_at|dt }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {{ m.pager(page, pages) }}
+  {% else %}
+  {{ m.empty("Журнал бўш") }}
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,30 @@
+{# Movements as a list. Needs: txs, links ('type:id' → LinkInfo), base; optional group_days. #}
+{% import "macros.html" as m with context %}
+<ul class="tx-rows">
+{% for tx in txs %}
+  {% if group_days is defined and group_days and (loop.first or tx.day != loop.previtem.day) %}
+  <li class="day-head">{{ day_label(tx.day) }}</li>
+  {% endif %}
+  {% set link = links.get(tx.link_raw) if tx.link_raw else none %}
+  <li class="tx-row">
+    <span class="tx-dot tx-dot-{{ 'move' if tx.is_move else tx.kind }}" aria-hidden="true">{{ icon('swap' if tx.is_move else ('plus' if tx.kind == 'in' else 'minus')) }}</span>
+    <div class="grow">
+      <a class="row-link" href="{{ url('/tx/' ~ tx.id ~ '/edit', back=request.path_qs) }}">
+        {%- if tx.is_move %}{{ _("Ўтказма") }} {{ '→' if tx.kind == 'move_out' else '←' }} {{ tx.pair_account_name or '' }}
+        {%- else %}{{ _(tx.category_name) if tx.category_name else _("Категориясиз") }}{% endif -%}
+      </a>
+      <div class="meta">
+        {% if not (group_days is defined and group_days) %}<span class="nowrap">{{ tx.day|day }}</span>{% endif %}
+        <span>{{ tx.account_name }}</span>
+        {% if tx.contact_name %}<a href="/contacts/{{ tx.contact_id }}">{{ tx.contact_name }}</a>{% endif %}
+        {% if link %}<a href="{{ link.url }}">{{ link.title }}</a>{% endif %}
+        {% if tx.note %}<span class="note">{{ tx.note|truncate(90) }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="tx-amount">
+      {{ m.amount(tx.amount, tx.currency, tx.kind) }}
+      {% if tx.currency != base %}<div class="muted small nowrap">≈ {{ money(tx.amount_base, base) }}</div>{% endif %}
+    </div>
+  </li>
+{% endfor %}
+</ul>

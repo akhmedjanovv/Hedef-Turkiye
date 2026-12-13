@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Валюталар") }}{% endblock %}
+{% block content %}
+{% include "settings/_tabs.html" %}
+<section class="card form-card">
+  <h2>{{ _("Валюта курслари") }}</h2>
+  <p class="muted">{{ _("Ҳисоботлар ва жамлар асосий валютада ({base}) кўрсатилади. Ҳар бир ёзув киритилган кундаги курс билан сақланади, шунинг учун курсни янгилаш эски ёзувларни ўзгартирмайди.", base=base) }}</p>
+  <form method="post" action="/settings/currencies">
+    {{ m.csrf_input() }}
+    <ul class="rate-list">
+      {% for row in rows %}
+      <li>
+        <span class="rate-code"><b>{{ row.code }}</b> <span class="muted">{{ symbol(row.code) if symbol(row.code) != row.code else '' }}</span></span>
+        {% if row.code == base %}
+        <span class="rate-base">{{ _("Асосий валюта") }}</span>
+        {% else %}
+        <label class="rate-field{{ ' has-error' if form.errors.get('rate_' ~ row.code) }}">
+          <span class="muted nowrap">1 {{ base }} =</span>
+          <input type="text" name="rate_{{ row.code }}" value="{{ form.data.get('rate_' ~ row.code, '') }}" inputmode="decimal" autocomplete="off" placeholder="{{ _('курс') }}">
+          <span class="muted">{{ row.code }}</span>
+        </label>
+        <span class="muted small rate-date">{% if row.updated_at %}{{ row.updated_at|dt }}{% else %}<span class="warn">{{ _("киритилмаган") }}</span>{% endif %}</span>
+        {% if not usage.get(row.code) %}
+        <button class="icon-link" formaction="/settings/currencies/{{ row.code }}/delete" formnovalidate title="{{ _('Ўчириш') }}" aria-label="{{ _('Ўчириш') }}" data-confirm="{{ _('Валюта ўчирилсинми?') }}">{{ icon('trash') }}</button>
+        {% endif %}
+        {{ m.error(form, 'rate_' ~ row.code) }}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="form-actions"><button class="btn btn-primary">{{ icon('check') }} {{ _("Курсларни сақлаш") }}</button></div>
+  </form>
+</section>
+<section class="card form-card mt">
+  <h2>{{ _("Янги валюта") }}</h2>
+  <form method="post" action="/settings/currencies/add" class="inline-form">
+    {{ m.csrf_input() }}
+    <label class="field"><span class="field-label">{{ _("Коди (3 ҳарф)") }}</span>
+      <input type="text" name="code" maxlength="3" placeholder="GBP" autocomplete="off" required></label>
+    <button class="btn btn-light">{{ icon('plus') }} {{ _("Қўшиш") }}</button>
+  </form>
+</section>
+<section class="card form-card mt">
+  <h2>{{ _("Асосий валюта") }}</h2>
+  {% if base_locked %}
+  <p>{{ _("Асосий валюта:") }} <b>{{ base }}</b>. <span class="muted">{{ _("Ёзувлар киритилгандан кейин уни ўзгартириб бўлмайди.") }}</span></p>
+  {% else %}
+  <form method="post" action="/settings/base" class="inline-form">
+    {{ m.csrf_input() }}
+    <label class="field"><span class="field-label">{{ _("Асосий валюта") }}</span>
+      <select name="base">{% for value, text in base_options %}<option value="{{ value }}"{% if value == base %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+    <button class="btn btn-light">{{ _("Ўзгартириш") }}</button>
+  </form>
+  <p class="muted small mt-s">{{ _("Ёзувлар киритилишидан олдин танланг: кейин ўзгармайди.") }}</p>
+  {% endif %}
+</section>
+<section class="card form-card mt">
+  <h2>{{ _("Захира нусха") }}</h2>
+  <p class="muted">{{ _("Бутун база (бот ва платформа) битта файлда. Ҳафтада бир марта юклаб, хавфсиз жойда сақланг.") }}</p>
+  <a class="btn btn-light" href="/settings/backup">{{ icon('download') }} {{ _("Захира нусхани юклаб олиш") }}</a>
+</section>
+{% endblock %}

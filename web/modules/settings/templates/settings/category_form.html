@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Категория") }}{% endblock %}
+{% block content %}
+<a class="back-link" href="/settings/categories">{{ icon('back') }} {{ _("Категориялар") }}</a>
+<div class="page-head"><h1>{{ _(category.name) }}</h1></div>
+<form method="post" class="card form-card">
+  {{ m.csrf_input() }}
+  <div class="form-grid">
+    {{ m.input(form, "name", "Номи", required=True, cls="field-wide") }}
+    {% if system %}
+    <p class="muted small field-wide">{{ _("Бу асосий категория: бўлимлар уни ишлатади, шунинг учун фақат номини ўзгартириш мумкин.") }}</p>
+    {% else %}
+    {{ m.checkbox(form, "in_pnl", "Фойда-зарарга киради") }}
+    {{ m.checkbox(form, "is_archived", "Архивга олиш", hint="Янги ёзувларда кўринмайди, эскилари сақланади.") }}
+    {% endif %}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary">{{ icon('check') }} {{ _("Сақлаш") }}</button>
+    <a class="btn btn-light" href="/settings/categories">{{ _("Бекор қилиш") }}</a>
+  </div>
+</form>
+{% endblock %}

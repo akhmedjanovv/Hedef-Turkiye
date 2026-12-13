@@ -1,0 +1,33 @@
+{# Pieces of the money forms. Import with: {% import "finance/_macros.html" as f with context %} #}
+{% import "macros.html" as m with context %}
+
+{# A cash desk list; every option carries its currency for the amount fields (app.js). #}
+{% macro account_select(form, name, label, accounts, hint="") %}
+{% set current = form.data.get(name, '') %}
+<label class="field{{ ' has-error' if form.errors.get(name) }}">
+  <span class="field-label">{{ _(label) }} <i class="req">*</i></span>
+  <select name="{{ name }}" required>
+    {% if not current %}<option value="" selected disabled>{{ _("— Танланг —") }}</option>{% endif %}
+    {% for account in accounts %}
+    <option value="{{ account.id }}" data-currency="{{ account.currency }}"{% if account.id|string == current %} selected{% endif %}>{{ account.name }} · {{ money(account.balance, account.currency) }}</option>
+    {% endfor %}
+  </select>
+  {% if hint %}<span class="field-hint">{{ _(hint) }}</span>{% endif %}
+  {{ m.error(form, name) }}
+</label>
+{% endmacro %}
+
+{# Who entered a movement and when; the delete button for admins. #}
+{% macro tx_meta(tx, back) %}
+<section class="card form-card mt">
+  <p class="muted small">{{ _("Киритди:") }} {{ tx.author or '—' }}, {{ tx.created_at|dt }}
+  {%- if tx.updated_at %} · {{ _("Ўзгартирди:") }} {{ tx.editor or '—' }}, {{ tx.updated_at|dt }}{% endif %}</p>
+  {% if user.is_admin %}
+  <form method="post" action="/tx/{{ tx.id }}/delete" data-confirm="{{ _('Бу ёзув ўчирилсинми? Қайтариб бўлмайди.') }}">
+    {{ m.csrf_input() }}
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="btn btn-danger btn-small">{{ icon('trash') }} {{ _("Ўчириш") }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endmacro %}

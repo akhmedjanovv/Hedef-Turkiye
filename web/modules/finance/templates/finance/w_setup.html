@@ -1,0 +1,13 @@
+<div class="card-head"><h2>{{ _("Бошлаш учун 3 қадам") }}</h2></div>
+<ol class="steps">
+  <li{% if ctx.has_accounts %} class="done"{% endif %}>
+    {{ _("Кассаларни очинг: пул турадиган ҳар бир жой (нақд доллар, нақд лира, карта).") }}
+    {% if not ctx.has_accounts %}{% if user.is_admin %}<a href="/accounts/new">{{ _("Касса очиш") }}</a>{% else %}{{ _("Буни админ қилади.") }}{% endif %}{% endif %}
+  </li>
+  <li{% if ctx.has_accounts and not ctx.missing %} class="done"{% endif %}>
+    {{ _("Валюта курсларини киритинг: ҳамма пул битта валютада жамланади.") }}
+    {% if ctx.missing %}<span class="badge badge-warn">{{ _("Курси йўқ:") }} {{ ctx.missing|join(', ') }}</span>{% endif %}
+    {% if user.is_admin and (ctx.missing or not ctx.has_accounts) %}<a href="/settings/currencies">{{ _("Валюталар") }}</a>{% endif %}
+  </li>
+  <li{% if ctx.has_tx %} class="done"{% endif %}>{{ _("Биринчи кирим ёки чиқимни киритинг.") }}</li>
+</ol>

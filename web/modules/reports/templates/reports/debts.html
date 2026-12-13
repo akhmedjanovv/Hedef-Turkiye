@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Қарзлар") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Қарзлар") }}</h1>
+    <p class="sub">{{ _("Бугунги ҳолат") }}, {{ today|day }} · {{ _("ижара ва трансферлар бўйича") }}</p>
+  </div>
+</div>
+{% include "reports/_tabs.html" %}
+<div class="stats">
+  <div class="stat"><div class="stat-label">{{ _("Бизга қарздорлар") }}</div><div class="stat-value amount-in">{{ money(sum_in, base) }}</div></div>
+  <div class="stat"><div class="stat-label">{{ _("Биз тўлашимиз керак") }}</div><div class="stat-value amount-out">{{ money(sum_out, base) }}</div></div>
+</div>
+{% if missing %}<p class="muted small mt-s">{{ _("Баъзи валюталарнинг курси йўқ: жами тўлиқ эмас.") }}</p>{% endif %}
+<div class="grid-2 mt">
+  {% for title, groups, empty_text in ((_("Бизга қарздорлар"), owed_to_us, "Ҳеч ким қарздор эмас"), (_("Биз тўлашимиз керак"), we_owe, "Тўланмаган пул йўқ")) %}
+  <section class="card">
+    <h2>{{ title }}</h2>
+    {% for group in groups %}
+    <div class="debt-group">
+      <div class="debt-head">
+        {% if group.contact_id %}<a class="row-link" href="/contacts/{{ group.contact_id }}">{{ group.contact_name }}</a>{% else %}<b>{{ group.contact_name }}</b>{% endif %}
+        <span class="amount">{% for currency, amount in group.totals.items() %}{{ money(amount, currency) }}{% if not loop.last %} + {% endif %}{% endfor %}</span>
+      </div>
+      <ul class="list-plain">
+        {% for debt in group.items %}
+        <li>
+          <a class="grow" href="{{ debt.url }}">{{ debt.title }}</a>
+          {% if debt.since %}<span class="muted small nowrap">{{ debt.since|day }} {{ _("дан") }}</span>{% endif %}
+          <span class="amount nowrap">{{ money(debt.amount, debt.currency) }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% else %}
+    {{ m.empty(empty_text) }}
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

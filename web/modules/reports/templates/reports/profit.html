@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% import "reports/_bars.html" as v with context %}
+{% block title %}{{ _("Ҳисоботлар") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Ҳисоботлар") }}</h1>
+    <p class="sub">
+      {%- if period.start and period.end %}{{ period.start|day }} — {{ period.end|day }}
+      {%- elif period.start %}{{ period.start|day }} {{ _("дан бошлаб") }}
+      {%- elif period.end %}{{ period.end|day }} {{ _("гача") }}
+      {%- else %}{{ _("Барча вақт") }}{% endif %} · {{ _("суммалар") }} {{ base }} {{ _("ҳисобида") }}</p>
+  </div>
+</div>
+{% include "reports/_tabs.html" %}
+{{ m.period_tabs(period, presets) }}
+<form class="card filters" method="get" action="/reports">
+  <label class="field"><span class="field-label">{{ _("Санадан") }}</span><input type="date" name="from" value="{{ request.query.get('from', '') }}"></label>
+  <label class="field"><span class="field-label">{{ _("Санагача") }}</span><input type="date" name="to" value="{{ request.query.get('to', '') }}"></label>
+  <div class="filter-actions"><button class="btn btn-light btn-small">{{ icon('search') }} {{ _("Кўрсатиш") }}</button></div>
+</form>
+
+<div class="stats mt">
+  <div class="stat"><div class="stat-label">{{ _("Кирим") }}</div><div class="stat-value amount-in">{{ money(report.total_income, base) }}</div></div>
+  <div class="stat"><div class="stat-label">{{ _("Чиқим") }}</div><div class="stat-value amount-out">{{ money(report.total_expense, base) }}</div></div>
+  <div class="stat"><div class="stat-label">{{ _("Соф фойда") }}</div><div class="stat-value {{ 'amount-in' if report.profit >= 0 else 'amount-out' }}">{{ money(report.profit, base) }}</div></div>
+</div>
+
+{% if report.lines %}
+<section class="card mt">
+  <h2>{{ _("Йўналишлар бўйича") }}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>{{ _("Йўналиш") }}</th><th class="num">{{ _("Кирим") }}</th><th class="num">{{ _("Чиқим") }}</th><th class="num">{{ _("Фойда") }}</th></tr></thead>
+      <tbody>
+        {% for line in report.lines %}
+        <tr>
+          <td>{{ _(lines[line.key]) }}</td>
+          <td class="num nowrap">{{ money(line.income, base) }}</td>
+          <td class="num nowrap">{{ money(line.expense, base) }}</td>
+          <td class="num nowrap"><b class="{{ 'amount-in' if line.profit >= 0 else 'amount-out' }}">{{ money(line.profit, base) }}</b></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small mt-s">{{ _("Шартнома ёки трансферга боғланган пул ўша йўналишга ёзилади, қолгани категорияси бўйича. «Умумий» — офис, маош, реклама каби харажатлар.") }}</p>
+</section>
+{% endif %}
+
+<div class="grid-2 mt">
+  {% for title, rows, kind, total in ((_("Кирим"), report.income, 'in', report.total_income), (_("Чиқим"), report.expense, 'out', report.total_expense)) %}
+  <section class="card">
+    <div class="card-head"><h2>{{ title }}</h2><span class="amount">{{ money(total, base) }}</span></div>
+    {% if rows %}
+    <ul class="cat-list">
+      {% for row in rows %}
+      <li>
+        <span class="cat-name">{{ _(row.name) }} <span class="muted small">· {{ row.count }}</span></span>
+        <span class="amount">{{ money(row.total, base) }}</span>
+        {{ v.bar(row.share, kind, _(row.name) ~ ": " ~ money(row.total, base)) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">{{ _("Бу даврда йўқ") }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+{% if report.other_in or report.other_out %}
+<section class="card mt">
+  <h2>{{ _("Фойдага кирмайдиган пул") }}</h2>
+  <p class="muted small">{{ _("Депозитлар: олинади ва кейин қайтарилади, шунинг учун фойдага қўшилмайди.") }}</p>
+  <ul class="list-plain">
+    {% for row in report.other_in %}<li><span class="grow">{{ _(row.name) }}</span><span class="amount amount-in">+{{ money(row.total, base) }}</span></li>{% endfor %}
+    {% for row in report.other_out %}<li><span class="grow">{{ _(row.name) }}</span><span class="amount amount-out">−{{ money(row.total, base) }}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card mt">
+  <div class="card-head">
+    <h2>{{ _("Ойлар бўйича") }}</h2>
+    <div class="legend" aria-hidden="true"><span><i class="key key-in"></i>{{ _("Кирим") }}</span><span><i class="key key-out"></i>{{ _("Чиқим") }}</span></div>
+  </div>
+  <div class="trend">
+    {% for row in trend %}
+    <div class="trend-row">
+      <span class="trend-label">{{ month_label(row.year, row.month) }}</span>
+      {{ v.pair(row, base) }}
+      <span class="trend-value {{ 'amount-out' if row.profit < 0 }}" title="{{ _('Фойда') }}">{{ money(row.profit, base) if row.income or row.expense else '—' }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="trend-nav">
+    <a class="btn btn-light btn-small" href="{{ here(trend=trend_earlier) }}">{{ icon('back') }} {{ _("Олдинги 12 ой") }}</a>
+    {% if trend_later %}<a class="btn btn-light btn-small" href="{{ here(trend=trend_later) }}">{{ _("Кейинги 12 ой") }}</a>{% endif %}
+  </div>
+  <details class="mt">
+    <summary>{{ _("Жадвал кўринишида") }}</summary>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>{{ _("Ой") }}</th><th class="num">{{ _("Кирим") }}</th><th class="num">{{ _("Чиқим") }}</th><th class="num">{{ _("Фойда") }}</th></tr></thead>
+        <tbody>
+          {% for row in trend %}
+          <tr><td>{{ month_label(row.year, row.month) }}</td><td class="num nowrap">{{ money(row.income, base) }}</td><td class="num nowrap">{{ money(row.expense, base) }}</td><td class="num nowrap">{{ money(row.profit, base) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+{% endblock %}

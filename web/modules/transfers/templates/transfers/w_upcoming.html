@@ -1,0 +1,28 @@
+<div class="card-head">
+  <h2>{{ _("Трансферлар") }}</h2>
+  <a href="/transfers">{{ _("Барчаси") }}</a>
+</div>
+{% if ctx.orders %}
+<a class="notice notice-link" href="/transfers/bot">{{ icon('alert') }}<span>{{ _("Ботда {n} та янги буюртма", n=ctx.orders) }}</span></a>
+{% endif %}
+{% if ctx.overdue %}
+<p class="small amount-out mt-s">{{ _("Санаси ўтган, лекин «Бажарилди» деб белгиланмаган: {n} та", n=ctx.overdue) }}</p>
+{% endif %}
+{% if ctx.jobs %}
+<ul class="list-plain">
+  {% for job in ctx.jobs %}
+  <li>
+    <div class="when"><b>{{ _("Бугун") if job.day == ctx.today else _("Эртага") }}</b><span>{{ job.time or '—' }}</span></div>
+    <div class="grow">
+      <a class="row-link" href="/transfers/{{ job.id }}">{{ job.route }}</a>
+      <div class="meta">
+        {% if job.client_name %}<span>{{ job.client_name }}</span>{% endif %}
+        {% if job.driver_name %}<span>{{ job.driver_name }}</span>{% else %}<span class="warn">{{ _("ҳайдовчи йўқ") }}</span>{% endif %}
+      </div>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted mt-s">{{ _("Бугун ва эртага трансфер йўқ.") }}</p>
+{% endif %}

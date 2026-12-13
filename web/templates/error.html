@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ _(title) }}{% endblock %}
+{% block content %}
+<section class="card error-card">
+  <p class="error-code">{{ code }}</p>
+  <h1>{{ _(title) }}</h1>
+  <p class="muted">{{ _(text) }}</p>
+  <a class="btn btn-primary" href="{{ '/' if user else '/login' }}">{{ _("Бош саҳифага") }}</a>
+</section>
+{% endblock %}

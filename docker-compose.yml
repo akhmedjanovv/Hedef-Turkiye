@@ -6,4 +6,7 @@ services:
       DB_PATH: /app/data/bot.db
     volumes:
       - ./data:/app/data
+    ports:
+      # Ҳисоб-китоб платформаси. Интернетга HTTPS орқали чиқаринг (Caddy ёки nginx), WEB_BASE_URL ни ёзинг.
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped

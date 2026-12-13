@@ -1,0 +1,6 @@
+<div class="page-head"><h1>{{ _("Созламалар") }}</h1></div>
+<nav class="tabs" aria-label="{{ _('Созламалар') }}">
+  {% for href, title in (("/settings/currencies", "Валюталар"), ("/settings/categories", "Категориялар"), ("/settings/users", "Фойдаланувчилар"), ("/settings/audit", "Журнал")) %}
+  <a href="{{ href }}"{% if path.startswith(href) %} class="active" aria-current="page"{% endif %}>{{ _(title) }}</a>
+  {% endfor %}
+</nav>

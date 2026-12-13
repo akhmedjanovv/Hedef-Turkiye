@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Кассалар") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Кассалар") }}</h1>
+    <p class="sub">{{ _("Пул қаерда ва қанча турибди") }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{{ url('/move/new', back='/accounts') }}">{{ icon('swap') }} {{ _("Ўтказма") }}</a>
+    {% if user.is_admin %}<a class="btn btn-primary" href="/accounts/new">{{ icon('plus') }} {{ _("Янги касса") }}</a>{% endif %}
+  </div>
+</div>
+{% if rows %}
+<div class="stats">
+  <div class="stat">
+    <div class="stat-label">{{ _("Жами") }}, {{ base }}</div>
+    <div class="stat-value">{{ money(total, base) }}</div>
+    {% if missing %}<div class="stat-note">{{ _("Курси йўқ:") }} {{ missing|join(', ') }}</div>{% endif %}
+  </div>
+  {% if by_currency|length > 1 or (by_currency and by_currency[0][0] != base) %}
+  {% for currency, amount in by_currency %}
+  <div class="stat">
+    <div class="stat-label">{{ currency }}</div>
+    <div class="stat-value{{ ' amount-out' if amount < 0 }}">{{ money(amount, currency) }}</div>
+  </div>
+  {% endfor %}
+  {% endif %}
+</div>
+<section class="card mt">
+  <ul class="list-plain">
+    {% for row in rows %}
+    {% set account = row.account %}
+    <li>
+      <div class="grow">
+        <a class="row-link" href="{{ url('/tx', account=account.id) }}">{{ account.name }}</a>
+        <div class="meta"><span>{{ _(kinds[account.kind]) if account.kind in kinds else account.kind }}</span><span>{{ _("{n} та ёзув", n=account.tx_count) }}</span></div>
+      </div>
+      <div class="right">
+        <span class="amount{{ ' amount-out' if account.balance < 0 }}">{{ money(account.balance, account.currency) }}</span>
+        {% if account.currency != base %}<div class="muted small nowrap">≈ {{ money(row.base, base) if row.base is not none else '—' }}</div>{% endif %}
+      </div>
+      {% if user.is_admin %}<a class="icon-link" href="/accounts/{{ account.id }}/edit" title="{{ _('Таҳрирлаш') }}" aria-label="{{ _('Таҳрирлаш') }}">{{ icon('edit') }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<section class="card">
+  {{ m.empty("Ҳали касса йўқ", "Масалан: «Нақд доллар», «Нақд лира», «Зираат банк картаси».") }}
+  {% if user.is_admin %}<p class="center"><a class="btn btn-primary" href="/accounts/new">{{ icon('plus') }} {{ _("Янги касса") }}</a></p>{% endif %}
+</section>
+{% endif %}
+{% if archived %}
+<details class="card mt">
+  <summary>{{ _("Архивдаги кассалар") }} ({{ archived|length }})</summary>
+  <ul class="list-plain">
+    {% for row in archived %}
+    <li>
+      <a class="grow" href="{{ url('/tx', account=row.account.id, period='all') }}">{{ row.account.name }}</a>
+      <span class="amount">{{ money(row.account.balance, row.account.currency) }}</span>
+      {% if user.is_admin %}<a class="icon-link" href="/accounts/{{ row.account.id }}/edit" title="{{ _('Таҳрирлаш') }}" aria-label="{{ _('Таҳрирлаш') }}">{{ icon('edit') }}</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% endblock %}

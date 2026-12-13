@@ -1,0 +1,17 @@
+<div class="card-head">
+  <h2>{{ _("Кассалар") }}</h2>
+  <a href="/accounts">{{ _("Барчаси") }}</a>
+</div>
+<ul class="list-plain">
+  {% for row in ctx.rows %}
+  <li>
+    <a class="grow row-link" href="{{ url('/tx', account=row.account.id) }}">{{ row.account.name }}</a>
+    <span class="amount{{ ' amount-out' if row.account.balance < 0 }}">{{ money(row.account.balance, row.account.currency) }}</span>
+  </li>
+  {% endfor %}
+  <li class="total">
+    <span class="grow">{{ _("Жами") }}, {{ ctx.base }}</span>
+    <span class="amount">{{ money(ctx.total, ctx.base) }}</span>
+  </li>
+</ul>
+{% if ctx.missing %}<p class="muted small">{{ _("Баъзи валюталарнинг курси йўқ, жами тўлиқ эмас.") }}</p>{% endif %}

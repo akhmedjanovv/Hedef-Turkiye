@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% import "finance/_macros.html" as f with context %}
+{% block title %}{{ _(title) }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back or '/tx' }}">{{ icon('back') }} {{ _("Орқага") }}</a>
+<div class="page-head"><h1>{{ _(title) }}</h1></div>
+{% if not tx %}
+<div class="kind-switch form-card">
+  <a class="btn {{ 'btn-in' if kind == 'in' else 'btn-light' }}" href="{{ here(kind='in', category=None) }}"{% if kind == 'in' %} aria-current="true"{% endif %}>{{ icon('plus') }} {{ _("Кирим") }}</a>
+  <a class="btn {{ 'btn-out' if kind == 'out' else 'btn-light' }}" href="{{ here(kind='out', category=None) }}"{% if kind == 'out' %} aria-current="true"{% endif %}>{{ icon('minus') }} {{ _("Чиқим") }}</a>
+</div>
+{% endif %}
+{% if not accounts %}
+<section class="card form-card">
+  <div class="notice">{{ icon('alert') }}
+    <div>
+      <p>{{ _("Аввал касса очиш керак: пул қаерда турганини (нақд, карта, банк) шу ерда кўрсатасиз.") }}</p>
+      {% if user.is_admin %}<a class="btn btn-primary" href="/accounts/new">{{ icon('plus') }} {{ _("Янги касса") }}</a>
+      {% else %}<p>{{ _("Админдан касса очишини сўранг.") }}</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% else %}
+<form method="post" class="card form-card" data-money-form data-rates="{{ rates_json }}" data-symbols="{{ symbols_json }}" data-link-currency="{{ link.currency if link else '' }}">
+  {{ m.csrf_input() }}
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="link" value="{{ form.data.get('link', '') }}">
+  <input type="hidden" name="back" value="{{ back }}">
+  {% if form.errors.get('link') %}<div class="flash flash-error" role="alert">{{ _(form.errors['link']) }}</div>{% endif %}
+  <div class="form-grid">
+    {% if link %}
+    <div class="link-box">{{ _("Ҳужжат:") }} <a href="{{ link.url }}"><b>{{ link.title }}</b></a> · {{ link.currency }}</div>
+    {% endif %}
+    {{ f.account_select(form, "account_id", "Касса", accounts) }}
+    {{ m.money_input(form, "amount", "Сумма", currency=currency, required=True) }}
+    {% if link %}
+    <div class="field-wide" data-link-amount{% if not link_differs %} hidden{% endif %}>
+      {{ m.money_input(form, "link_amount", "Ҳужжат валютасида", currency=link.currency, hint="Касса валютаси ҳужжатникидан бошқа: ҳужжат бўйича қанча тўланганини текширинг.") }}
+    </div>
+    {% endif %}
+    {{ m.select(form, "category_id", "Категория", category_options, required=True, empty="— Танланг —") }}
+    {{ m.input(form, "day", "Сана", type="date", required=True) }}
+    {{ m.contact_picker(form, "contact", "Кимдан" if kind == 'in' else "Кимга", contacts, kinds=contact_kinds, new_kind=new_contact_kind) }}
+    {{ m.textarea(form, "note", "Изоҳ", cls="field-wide") }}
+  </div>
+  <div class="form-actions">
+    <button class="btn {{ 'btn-in' if kind == 'in' else 'btn-out' }}">{{ icon('check') }} {{ _("Сақлаш") }}</button>
+    <a class="btn btn-light" href="{{ back or '/tx' }}">{{ _("Бекор қилиш") }}</a>
+  </div>
+</form>
+{% if tx %}{{ f.tx_meta(tx, back) }}{% endif %}
+{% endif %}
+{% endblock %}

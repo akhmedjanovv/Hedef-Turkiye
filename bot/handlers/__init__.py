@@ -2,11 +2,12 @@
 
 from aiogram import Router
 
-from bot.handlers import admin, checkout, fallback, info, menu, orders, stays, support, transfer
+from bot.handlers import admin, checkout, fallback, info, menu, orders, panel, stays, support, transfer
 
 router = Router(name="root")
 router.include_routers(
     support.reply_router,  # admin answers to client messages
+    panel.router,          # /panel and /start panel: sign-in link to the accounting platform
     menu.router,           # /start and main-menu buttons work from anywhere
     admin.router,
     stays.router,

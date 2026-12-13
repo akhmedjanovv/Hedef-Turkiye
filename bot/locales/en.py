@@ -395,6 +395,7 @@ STRINGS: dict[str, str] = {
     "adm_btn_prices": "🚖 Transfer prices",
     "adm_btn_broadcast": "📢 Broadcast",
     "adm_btn_leads": "📊 Requests (today +{n})",
+    "adm_btn_panel": "💼 Accounting platform",
     # ------------------------------------------------------ admin: requests
     "adm_leads_title": "📊 <b>Requests</b> · {period}",
     "adm_leads_empty": "No requests in this period.",
@@ -544,12 +545,31 @@ STRINGS: dict[str, str] = {
     "adm_bc_started": "📤 Broadcast started... I'll let you know when it's finished.",
     "adm_bc_done": "✅ Broadcast finished.\n\nDelivered: <b>{ok}</b>\nNot delivered: <b>{fail}</b>",
     "adm_bc_cancelled": "❌ Broadcast cancelled",
+    # ------------------------------------------------ accounting platform (/panel)
+    "btn_open_panel": "💼 Open the platform",
+    "panel_link": (
+        "💼 <b>Accounting platform</b>\n\n"
+        "Tap the button to sign in. The link works for {minutes} minutes and opens only once.\n\n"
+        "⚠️ Don't share this link."
+    ),
+    "panel_no_access": (
+        "🔒 You don't have access to the accounting platform.\n\n"
+        "Send your Telegram ID to an admin: <code>{id}</code>\n"
+        "An admin can add you in the platform settings."
+    ),
+    "panel_disabled": "⚠️ The accounting platform is not running right now.",
+    "panel_no_url": (
+        "⚠️ The platform address is not set up yet.\n\n"
+        "On Railway: Settings → Networking → <b>Generate Domain</b>, then restart the bot. "
+        "On another server, set the WEB_BASE_URL variable."
+    ),
     # ----------------------------------------------------------------- commands
     "cmd_start": "Main menu",
     "cmd_orders": "My orders",
     "cmd_lang": "Change language",
     "cmd_help": "Help",
     "cmd_admin": "Admin panel",
+    "cmd_panel": "Accounting platform",
     # ------------------------------------------ bot profile (plain text, no HTML)
     "bot_description": (
         "🇹🇷 Stays and transfers in Istanbul.\n\n"

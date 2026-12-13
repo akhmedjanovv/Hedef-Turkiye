@@ -16,6 +16,9 @@ from bot.seed import seed
 from bot.utils import today
 from tests.telegram_mock import MockSession, Telegram, make_bot
 
+# The `web` and `admin` fixtures of the accounting platform tests.
+pytest_plugins = ("tests.web_kit",)
+
 ADMIN = 1000
 ADMIN_GROUP = -100123
 CLIENT = 2000

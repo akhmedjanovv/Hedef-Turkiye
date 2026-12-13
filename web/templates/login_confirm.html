@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Кириш") }}{% endblock %}
+{% block content %}
+<section class="login-card card">
+  <img src="/static/favicon.svg" alt="" width="64" height="64">
+  <h1>{{ _("Хуш келибсиз!") }}</h1>
+  <p>{{ person.display_name }}</p>
+  <form method="post" data-autosubmit>
+    <button class="btn btn-primary btn-wide">{{ _("Платформага кириш") }}</button>
+  </form>
+</section>
+{% endblock %}

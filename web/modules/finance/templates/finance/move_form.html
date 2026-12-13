@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% import "finance/_macros.html" as f with context %}
+{% block title %}{{ _("Ўтказма") }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back or '/accounts' }}">{{ icon('back') }} {{ _("Орқага") }}</a>
+<div class="page-head">
+  <div>
+    <h1>{{ _("Ўтказмани таҳрирлаш") if legs else _("Кассадан кассага ўтказма") }}</h1>
+    <p class="sub">{{ _("Пулни бир кассадан бошқасига ўтказиш ёки валюта алмаштириш. Фойда-зарарга кирмайди.") }}</p>
+  </div>
+</div>
+{% if accounts|length < 2 %}
+<section class="card form-card">
+  <div class="notice">{{ icon('alert') }}
+    <div>{{ _("Ўтказма учун камида иккита касса керак.") }}
+      {% if user.is_admin %}<a href="/accounts/new">{{ _("Янги касса") }}</a>{% endif %}</div>
+  </div>
+</section>
+{% else %}
+<form method="post" class="card form-card" data-move-form data-rates="{{ rates_json }}" data-symbols="{{ symbols_json }}">
+  {{ m.csrf_input() }}
+  <input type="hidden" name="back" value="{{ back }}">
+  <div class="form-grid">
+    {{ f.account_select(form, "from_account", "Қайси кассадан", accounts) }}
+    {{ m.money_input(form, "amount_from", "Сумма", currency=currency_from, required=True) }}
+    {{ f.account_select(form, "to_account", "Қайси кассага", accounts) }}
+    <div data-amount-to{% if not differs %} hidden{% endif %}>
+      {{ m.money_input(form, "amount_to", "Кассага тушган сумма", currency=currency_to, hint="Валюта алмаштирилганда: қўлга қанча тушди") }}
+    </div>
+    {{ m.input(form, "day", "Сана", type="date", required=True) }}
+    {{ m.textarea(form, "note", "Изоҳ", cls="field-wide") }}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary">{{ icon('check') }} {{ _("Сақлаш") }}</button>
+    <a class="btn btn-light" href="{{ back or '/accounts' }}">{{ _("Бекор қилиш") }}</a>
+  </div>
+</form>
+{% if legs %}{{ f.tx_meta(legs[0], back) }}{% endif %}
+{% endif %}
+{% endblock %}

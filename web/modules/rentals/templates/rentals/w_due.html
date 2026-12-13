@@ -1,0 +1,50 @@
+<div class="card-head">
+  <h2>{{ _("Ижара тўловлари") }}</h2>
+  <a href="/rent">{{ _("{n} та шартнома", n=ctx.active) }}</a>
+</div>
+{% if ctx.late or ctx.upcoming or ctx.owners %}
+{% if ctx.late %}
+<h3 class="list-title list-title-danger">{{ _("Кечикканлар") }}</h3>
+<ul class="list-plain">
+  {% for item in ctx.late %}
+  <li>
+    <div class="grow">
+      <a class="row-link" href="/rent/{{ item.contract.id }}">{{ item.contract.tenant_name }}</a>
+      <div class="meta"><span>{{ item.contract.object }}</span><span>{{ _("{n} кун кечикди", n=item.days) }}</span></div>
+    </div>
+    <span class="amount amount-out">{{ money(item.amount, item.contract.currency) }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if ctx.upcoming %}
+<h3 class="list-title">{{ _("Яқин 7 кунда мижозлардан") }}</h3>
+<ul class="list-plain">
+  {% for item in ctx.upcoming %}
+  <li>
+    <div class="grow">
+      <a class="row-link" href="/rent/{{ item.contract.id }}">{{ item.contract.tenant_name }}</a>
+      <div class="meta"><span>{{ item.contract.object }}</span><span>{{ _("бугун") if item.due == ctx.today else item.due|day }}</span></div>
+    </div>
+    <span class="amount">{{ money(item.amount, item.contract.currency) }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if ctx.owners %}
+<h3 class="list-title">{{ _("Уй эгаларига тўлаш") }}</h3>
+<ul class="list-plain">
+  {% for item in ctx.owners %}
+  <li>
+    <div class="grow">
+      <a class="row-link" href="/rent/{{ item.contract.id }}">{{ item.contract.owner_name or item.contract.object }}</a>
+      <div class="meta"><span>{{ item.contract.object }}</span><span>{{ _("бугун") if item.due == ctx.today else item.due|day }}</span></div>
+    </div>
+    <span class="amount amount-out">{{ money(item.amount, item.contract.currency) }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% else %}
+<p class="muted">{{ _("Кечиккан тўлов йўқ, яқин 7 кунда ҳам тўлов кутилмайди.") }}</p>
+{% endif %}

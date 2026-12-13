@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Ботдаги буюртмалар") }}{% endblock %}
+{% block content %}
+<a class="back-link" href="/transfers">{{ icon('back') }} {{ _("Трансферлар") }}</a>
+<div class="page-head">
+  <div>
+    <h1>{{ _("Ботдаги трансфер буюртмалари") }}</h1>
+    <p class="sub">{{ _("Қабул қилинган буюртма трансферлар рўйхатига ўтади: мижоз контактлар қаторига қўшилади.") }}</p>
+  </div>
+</div>
+<section class="card">
+  {% if orders %}
+  <ul class="list-plain">
+    {% for order in orders %}
+    <li>
+      <div class="when"><b>{{ order.day.strftime('%d.%m') }}</b><span>{{ order.time or '—' }}</span></div>
+      <div class="grow">
+        <b>{{ order.route }}</b>
+        <div class="meta">
+          <span>{{ order.contact_name }}</span>
+          {% if order.phone %}<a href="tel:{{ order.phone|replace(' ', '') }}">{{ order.phone }}</a>{% endif %}
+          <span>{{ _(vehicles[order.vehicle]) if order.vehicle in vehicles else order.vehicle }}</span>
+          <span>{{ _("{n} киши", n=order.passengers) }}</span>
+          {% if order.flight %}<span>{{ order.flight }}</span>{% endif %}
+          {% if order.comment %}<span class="note">{{ order.comment|truncate(80) }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="right">
+        {% if order.price %}<span class="amount">{{ money((order.price * 100)|round|int, currency) }}</span>{% endif %}
+        <form method="post" action="/transfers/bot/{{ order.id }}/import">
+          {{ m.csrf_input() }}
+          <button class="btn btn-primary btn-small">{{ icon('check') }} {{ _("Қабул қилиш") }}</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {{ m.empty("Янги буюртма йўқ", "Мижоз ботда трансфер буюртма қилса, шу ерда пайдо бўлади.") }}
+  {% endif %}
+</section>
+{% endblock %}

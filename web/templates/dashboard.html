@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Бош саҳифа") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ _("Бош саҳифа") }}</h1>
+  <div class="actions">
+    <a class="btn btn-in" href="/tx/new?kind=in">{{ icon('plus') }} {{ _("Кирим") }}</a>
+    <a class="btn btn-out" href="/tx/new?kind=out">{{ icon('minus') }} {{ _("Чиқим") }}</a>
+    <a class="btn btn-light" href="/move/new">{{ icon('swap') }} {{ _("Ўтказма") }}</a>
+  </div>
+</div>
+<div class="widgets">
+  {% for widget in widgets %}
+  {% with ctx = widget.context %}
+  <section class="card widget{{ ' widget-wide' if widget.wide }}">
+    {% include widget.template %}
+  </section>
+  {% endwith %}
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Трансфер") }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ '/transfers/' ~ job.id if job else '/transfers' }}">{{ icon('back') }} {{ _("Орқага") }}</a>
+<div class="page-head"><h1>{{ _("Трансферни таҳрирлаш") if job else _("Янги трансфер") }}</h1></div>
+<form method="post" class="card form-card" data-currency-form data-symbols="{{ symbols_json }}">
+  {{ m.csrf_input() }}
+  <div class="form-grid">
+    {{ m.input(form, "day", "Сана", type="date", required=True) }}
+    {{ m.input(form, "time", "Вақт", placeholder="14:30", inputmode="numeric") }}
+    {{ m.input(form, "route", "Йўналиш", required=True, placeholder=_("Масалан: IST → Fatih, Aksaray"), cls="field-wide") }}
+    {{ m.select(form, "vehicle", "Машина", vehicle_options) }}
+    {{ m.input(form, "passengers", "Йўловчилар", type="number", inputmode="numeric") }}
+    {{ m.input(form, "flight", "Рейс", placeholder="TK 371") }}
+    {% if job %}{{ m.select(form, "status", "Ҳолати", status_options, required=True) }}{% endif %}
+    {{ m.contact_picker(form, "client", "Мижоз", clients, new_kind="client") }}
+    {{ m.contact_picker(form, "driver", "Ҳайдовчи", drivers, new_kind="driver") }}
+    <div class="form-section">{{ _("Пул") }}</div>
+    {% if has_payments %}
+    <div class="field">
+      <span class="field-label">{{ _("Валюта") }}</span>
+      <p class="static-value">{{ job.currency }}</p>
+      <span class="field-hint">{{ _("Тўловлар бор, валютани ўзгартириб бўлмайди.") }}</span>
+    </div>
+    {% else %}
+    {{ m.select(form, "currency", "Валюта", currency_options, required=True) }}
+    {% endif %}
+    {{ m.money_input(form, "price", "Нархи (мижоз тўлайди)", currency=currency) }}
+    {{ m.money_input(form, "driver_cost", "Ҳайдовчи ҳақи", currency=currency) }}
+    {{ m.textarea(form, "note", "Изоҳ", rows=3, cls="field-wide") }}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary">{{ icon('check') }} {{ _("Сақлаш") }}</button>
+    <a class="btn btn-light" href="{{ '/transfers/' ~ job.id if job else '/transfers' }}">{{ _("Бекор қилиш") }}</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,9 @@
+{# The state of one month of a contract: paid, partly paid, late, due, upcoming. #}
+{% macro state(code, paid, amount, currency) %}
+{% if code == 'paid' %}<span class="badge badge-ok">{{ _("Тўланди") }}</span>
+{% elif code == 'partial' %}<span class="badge badge-warn nowrap">{{ money(paid, currency) }} / {{ money(amount, currency) }}</span>
+{% elif code == 'late' %}<span class="badge badge-danger nowrap">{{ _("Кечикди") }}{% if paid %} · {{ money(paid, currency) }} / {{ money(amount, currency) }}{% else %} · {{ money(amount, currency) }}{% endif %}</span>
+{% elif code == 'due' %}<span class="badge badge-info nowrap">{{ _("Бугун") }} · {{ money(amount, currency) }}</span>
+{% elif code == 'future' %}<span class="muted nowrap">{{ money(amount, currency) }}</span>
+{% else %}<span class="muted">—</span>{% endif %}
+{% endmacro %}

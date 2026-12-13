@@ -1,0 +1,9 @@
+<div class="card-head">
+  <h2>{{ _("Трансферлар") }}</h2>
+  <a href="{{ ctx.new_url }}">{{ icon('plus') }} {{ _("Янги трансфер") }}</a>
+</div>
+{% if ctx.jobs %}
+{% with jobs = ctx.jobs, statuses = ctx.statuses %}{% include "transfers/_job_rows.html" %}{% endwith %}
+{% else %}
+<p class="muted">{{ _("Трансфер йўқ.") }}</p>
+{% endif %}

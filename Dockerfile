@@ -7,5 +7,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bot ./bot
+COPY web ./web
+
+# Ҳисоб-китоб платформаси (сайт) шу портда ишлайди; Railway PORT'ни ўзи беради.
+EXPOSE 8080
 
 CMD ["python", "-m", "bot"]

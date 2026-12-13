@@ -1,0 +1,15 @@
+<div class="card-head">
+  <h2>{{ month_label(ctx.day.year, ctx.day.month) }}</h2>
+  <a href="/tx">{{ _("Батафсил") }}</a>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">{{ _("Кирим") }}</div><div class="stat-value amount-in">{{ money(ctx.totals.income, ctx.base) }}</div></div>
+  <div class="stat"><div class="stat-label">{{ _("Чиқим") }}</div><div class="stat-value amount-out">{{ money(ctx.totals.expense, ctx.base) }}</div></div>
+</div>
+<div class="stats">
+  <div class="stat stat-main">
+    <div class="stat-label">{{ _("Фойда") }}</div>
+    <div class="stat-value {{ 'amount-in' if ctx.totals.profit >= 0 else 'amount-out' }}">{{ money(ctx.totals.profit, ctx.base) }}</div>
+    {% if ctx.totals.other_in or ctx.totals.other_out %}<div class="stat-note">{{ _("Депозитлар фойдага қўшилмаган") }}</div>{% endif %}
+  </div>
+</div>

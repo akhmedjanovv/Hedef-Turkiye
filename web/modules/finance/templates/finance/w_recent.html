@@ -1,0 +1,5 @@
+<div class="card-head">
+  <h2>{{ _("Сўнгги ёзувлар") }}</h2>
+  <a href="/tx">{{ _("Барчаси") }}</a>
+</div>
+{% with txs = ctx.txs, links = ctx.links, base = ctx.base %}{% include "finance/_tx_rows.html" %}{% endwith %}

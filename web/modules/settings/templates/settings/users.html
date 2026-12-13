@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Фойдаланувчилар") }}{% endblock %}
+{% block content %}
+{% include "settings/_tabs.html" %}
+<section class="card">
+  <h2>{{ _("Платформага кира оладиганлар") }}</h2>
+  <p class="muted">{{ _("Ҳар бир киши ботга /panel юбориб киради. Бот админлари (ADMIN_IDS) доим админ. Ходим ёзув киритади ва таҳрирлайди; ўчириш, кассалар ва созламалар фақат админда.") }}</p>
+  <ul class="list-plain">
+    {% for row in rows %}
+    <li class="user-row">
+      <div class="grow">
+        <b>{{ row.name or ('ID ' ~ row.telegram_id) }}</b>
+        {% if row.id == me.id %}{{ m.badge(_("сиз"), 'info') }}{% endif %}
+        {% if not row.is_active %}{{ m.badge(_("ўчирилган"), 'danger') }}{% endif %}
+        <div class="meta">
+          <span>Telegram ID {{ row.telegram_id }}</span>
+          <span>{{ _(roles.get(row.role, row.role)) }}</span>
+          {% if row.source == 'env' %}<span>{{ _("бот админи") }}</span>{% endif %}
+          <span>{{ _("охирги кириш:") }} {{ row.last_login|dt if row.last_login else '—' }}</span>
+        </div>
+      </div>
+      {% if row.source != 'env' and row.id != me.id %}
+      <form method="post" action="/settings/users/{{ row.id }}" class="user-actions">
+        {{ m.csrf_input() }}
+        <select name="role" aria-label="{{ _('Роли') }}">
+          {% for value, text in role_options %}<option value="{{ value }}"{% if value == row.role %} selected{% endif %}>{{ _(text) }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-light btn-small">{{ _("Сақлаш") }}</button>
+        {% if row.is_active %}
+        <button class="btn btn-danger btn-small" name="is_active" value="0" data-confirm="{{ _('Бу киши платформага кира олмайди. Давом этилсинми?') }}">{{ _("Ўчириш") }}</button>
+        {% else %}
+        <button class="btn btn-light btn-small" name="is_active" value="1">{{ _("Қайта ёқиш") }}</button>
+        {% endif %}
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="card form-card mt">
+  <h2>{{ _("Янги фойдаланувчи") }}</h2>
+  <form method="post" action="/settings/users/new">
+    {{ m.csrf_input() }}
+    <div class="form-grid">
+      {{ m.input(form, "telegram_id", "Telegram ID", required=True, inputmode="numeric", hint="ID'ни @userinfobot кўрсатади") }}
+      {{ m.input(form, "name", "Исми", required=True) }}
+      {{ m.select(form, "role", "Роли", role_options, required=True) }}
+    </div>
+    <div class="form-actions"><button class="btn btn-primary">{{ icon('plus') }} {{ _("Қўшиш") }}</button></div>
+  </form>
+</section>
+{% endblock %}

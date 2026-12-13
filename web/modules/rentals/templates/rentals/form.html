@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Ижара шартномаси") }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ '/rent/' ~ contract.id if contract else '/rent' }}">{{ icon('back') }} {{ _("Орқага") }}</a>
+<div class="page-head"><h1>{{ _("Шартномани таҳрирлаш") if contract else _("Янги ижара шартномаси") }}</h1></div>
+<form method="post" class="card form-card" data-currency-form data-symbols="{{ symbols_json }}">
+  {{ m.csrf_input() }}
+  <div class="form-grid">
+    {{ m.input(form, "object", "Объект", required=True, placeholder=_("Масалан: Fatih, Aksaray, 2+1, 5-қават"), cls="field-wide") }}
+    {% if properties %}{{ m.select(form, "property_id", "Ботдаги объект", properties, empty="— Йўқ —", cls="field-wide") }}{% endif %}
+    {{ m.contact_picker(form, "tenant", "Мижоз (ижарачи)", tenants, new_kind="client", required=True) }}
+    {{ m.contact_picker(form, "owner", "Уй эгаси", owners, new_kind="owner", hint="Уйни эгасидан ижарага олиб берсангиз") }}
+    <div class="form-section">{{ _("Пул") }}</div>
+    {% if has_payments %}
+    <div class="field">
+      <span class="field-label">{{ _("Валюта") }}</span>
+      <p class="static-value">{{ contract.currency }}</p>
+      <span class="field-hint">{{ _("Тўловлар бор, валютани ўзгартириб бўлмайди.") }}</span>
+    </div>
+    {% else %}
+    {{ m.select(form, "currency", "Валюта", currency_options, required=True) }}
+    {% endif %}
+    {{ m.money_input(form, "rent", "Ойлик ижара (мижоз тўлайди)", currency=currency, required=True) }}
+    {{ m.money_input(form, "owner_rent", "Уй эгасига ойига", currency=currency, hint="Фақат воситачилик бўлса, бўш қолдиринг") }}
+    {{ m.money_input(form, "deposit", "Депозит (кафолат пули)", currency=currency) }}
+    {{ m.money_input(form, "commission", "Комиссия (бир марта)", currency=currency) }}
+    <div class="form-section">{{ _("Муддат") }}</div>
+    {{ m.input(form, "start_day", "Бошланиш санаси", type="date", required=True, hint="Ҳар ой шу куни тўлов қилинади") }}
+    {{ m.input(form, "months", "Неча ойга", type="number", required=True, inputmode="numeric") }}
+    {{ m.textarea(form, "note", "Изоҳ", rows=3, cls="field-wide") }}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary">{{ icon('check') }} {{ _("Сақлаш") }}</button>
+    <a class="btn btn-light" href="{{ '/rent/' ~ contract.id if contract else '/rent' }}">{{ _("Бекор қилиш") }}</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Категориялар") }}{% endblock %}
+{% block content %}
+{% include "settings/_tabs.html" %}
+<div class="grid-2">
+  {% for title, items in ((_("Кирим категориялари"), income), (_("Чиқим категориялари"), expense)) %}
+  <section class="card">
+    <h2>{{ title }}</h2>
+    <ul class="list-plain">
+      {% for category in items %}
+      <li>
+        <a class="grow row-link" href="/settings/categories/{{ category.id }}">{{ _(category.name) }}</a>
+        {% if not category.in_pnl %}{{ m.badge(_("фойдага кирмайди"), 'warn') }}{% endif %}
+        {% if category.is_archived %}{{ m.badge(_("архив")) }}{% endif %}
+        <span class="muted small nowrap">{{ counts.get(category.id, 0) }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+<section class="card form-card mt">
+  <h2>{{ _("Янги категория") }}</h2>
+  <form method="post" action="/settings/categories/new">
+    {{ m.csrf_input() }}
+    <div class="form-grid">
+      {{ m.select(form, "direction", "Тури", [("in", _("Кирим")), ("out", _("Чиқим"))], required=True) }}
+      {{ m.input(form, "name", "Номи", required=True, placeholder=_("Масалан: Интернет")) }}
+      {{ m.checkbox(form, "in_pnl", "Фойда-зарарга киради", hint="Депозит каби қайтариладиган пул учун белгиламанг") }}
+    </div>
+    <div class="form-actions"><button class="btn btn-primary">{{ icon('plus') }} {{ _("Қўшиш") }}</button></div>
+  </form>
+</section>
+{% endblock %}

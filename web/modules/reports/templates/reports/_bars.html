@@ -1,0 +1,24 @@
+{# Amount bars drawn as SVG (the page's security policy allows no inline styles). #}
+{% macro bar(share, kind, label) %}
+<svg class="viz-bar" width="100%" height="8" role="img" aria-label="{{ label }}">
+  {% if share > 0 %}
+  <rect class="viz-{{ kind }}" x="0" y="0" width="{{ share }}%" height="8" rx="4"><title>{{ label }}</title></rect>
+  {% if share >= 2 %}<rect class="viz-{{ kind }}" x="0" y="0" width="4" height="8"><title>{{ label }}</title></rect>{% endif %}
+  {% endif %}
+</svg>
+{% endmacro %}
+
+{% macro pair(row, base) %}
+{% set label_in = _("Кирим") ~ ": " ~ money(row.income, base) %}
+{% set label_out = _("Чиқим") ~ ": " ~ money(row.expense, base) %}
+<svg class="viz-pair" width="100%" height="18" role="img" aria-label="{{ label_in }}, {{ label_out }}">
+  {% if row.income_share > 0 %}
+  <rect class="viz-in" x="0" y="0" width="{{ row.income_share }}%" height="8" rx="4"><title>{{ label_in }}</title></rect>
+  {% if row.income_share >= 2 %}<rect class="viz-in" x="0" y="0" width="4" height="8"><title>{{ label_in }}</title></rect>{% endif %}
+  {% endif %}
+  {% if row.expense_share > 0 %}
+  <rect class="viz-out" x="0" y="10" width="{{ row.expense_share }}%" height="8" rx="4"><title>{{ label_out }}</title></rect>
+  {% if row.expense_share >= 2 %}<rect class="viz-out" x="0" y="10" width="4" height="8"><title>{{ label_out }}</title></rect>{% endif %}
+  {% endif %}
+</svg>
+{% endmacro %}

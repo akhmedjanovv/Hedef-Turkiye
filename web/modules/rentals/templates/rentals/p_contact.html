@@ -1,0 +1,27 @@
+<div class="card-head">
+  <h2>{{ _("Ижара шартномалари") }}</h2>
+  <a href="{{ ctx.new_url }}">{{ icon('plus') }} {{ _("Янги шартнома") }}</a>
+</div>
+{% if ctx.contracts %}
+<ul class="list-plain">
+  {% for contract in ctx.contracts %}
+  {% set as_tenant = contract.tenant_id == ctx.contact_id %}
+  {% set debt = contract.tenant_debt(ctx.today) if as_tenant else contract.owner_debt(ctx.today) %}
+  <li>
+    <div class="grow">
+      <a class="row-link" href="/rent/{{ contract.id }}">{{ contract.object }}</a>
+      <div class="meta">
+        <span>{{ _("ижарачи") if as_tenant else _("уй эгаси") }}</span>
+        <span class="nowrap">{{ contract.start_day|day }} — {{ contract.end_day|day }}</span>
+        {% if not contract.is_active %}<span>{{ _("ёпилган") }}</span>{% endif %}
+      </div>
+    </div>
+    {% if debt > 0 %}
+    <div class="right"><span class="amount amount-out">{{ money(debt, contract.currency) }}</span><div class="muted small">{{ _("қарз") if as_tenant else _("тўлаш керак") }}</div></div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">{{ _("Шартнома йўқ.") }}</p>
+{% endif %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ contact.name }}{% endblock %}
+{% block content %}
+<a class="back-link" href="/contacts">{{ icon('back') }} {{ _("Контактлар") }}</a>
+<div class="page-head">
+  <div>
+    <h1>{{ contact.name }}</h1>
+    <p class="sub">{{ _(kinds[contact.kind]) if contact.kind in kinds else contact.kind }}{% if contact.is_archived %} · {{ _("архивда") }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-in" href="{{ url('/tx/new', kind='in', contact=contact.id, back=request.path) }}">{{ icon('plus') }} {{ _("Кирим") }}</a>
+    <a class="btn btn-out" href="{{ url('/tx/new', kind='out', contact=contact.id, back=request.path) }}">{{ icon('minus') }} {{ _("Чиқим") }}</a>
+    <a class="btn btn-light" href="/contacts/{{ contact.id }}/edit">{{ icon('edit') }} {{ _("Таҳрирлаш") }}</a>
+  </div>
+</div>
+<div class="grid-2">
+  <section class="card">
+    <dl class="kv">
+      <dt>{{ _("Телефон") }}</dt>
+      <dd>{% if contact.phone %}<a href="tel:{{ contact.phone|replace(' ', '') }}">{{ contact.phone }}</a>{% else %}—{% endif %}</dd>
+      <dt>Telegram</dt>
+      <dd>{% if contact.telegram %}<a href="https://t.me/{{ contact.telegram }}" target="_blank" rel="noopener">@{{ contact.telegram }}</a>{% else %}—{% endif %}</dd>
+      {% if contact.note %}<dt>{{ _("Изоҳ") }}</dt><dd class="pre">{{ contact.note }}</dd>{% endif %}
+      <dt>{{ _("Қўшилган") }}</dt><dd>{{ contact.created_at|dt }}</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>{{ _("Пул") }}, {{ base }}</h2>
+    <div class="stats">
+      <div class="stat"><div class="stat-label">{{ _("Ундан олинган") }}</div><div class="stat-value amount-in">{{ money(totals.income + totals.other_in, base) }}</div></div>
+      <div class="stat"><div class="stat-label">{{ _("Унга берилган") }}</div><div class="stat-value amount-out">{{ money(totals.expense + totals.other_out, base) }}</div></div>
+    </div>
+  </section>
+</div>
+{% for widget in panels %}
+{% with ctx = widget.context %}
+<section class="card mt">{% include widget.template %}</section>
+{% endwith %}
+{% endfor %}
+<section class="card mt">
+  <div class="card-head">
+    <h2>{{ _("Сўнгги ёзувлар") }}</h2>
+    {% if recent %}<a href="{{ url('/tx', contact=contact.id, period='all') }}">{{ _("Барчаси") }}</a>{% endif %}
+  </div>
+  {% if recent %}
+  {% with txs = recent %}{% include "finance/_tx_rows.html" %}{% endwith %}
+  {% else %}
+  {{ m.empty("Ҳали ёзув йўқ") }}
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,4 +1,4 @@
-"""Bot start-up: settings → database → dispatcher → long polling."""
+"""Bot start-up: settings → database → accounting platform (web) → dispatcher → long polling."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from aiogram.fsm.storage.base import BaseStorage
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand, BotCommandScopeChat, ErrorEvent
 from aiogram.utils.token import TokenValidationError
+from aiohttp.web import AppRunner
 
 from bot.config import Settings
 from bot.db import Database
@@ -21,18 +22,24 @@ from bot.handlers import router as root_router
 from bot.i18n import set_default_lang, t
 from bot.middlewares import UserMiddleware
 from bot.seed import seed
+from web.app import prepare_store, start_web
+from web.store import Store
 
 logger = logging.getLogger(__name__)
 
 USER_COMMANDS = ("start", "orders", "lang", "help")
+ADMIN_COMMANDS = ("admin", "panel")
 # Telegram language code → interface language, for the command menu and bot descriptions.
 TELEGRAM_LANGS = (("uz", "uz_cyrl"), ("ru", "ru"), ("en", "en"))
 
 
-def create_dispatcher(db: Database, settings: Settings, storage: BaseStorage | None = None) -> Dispatcher:
+def create_dispatcher(db: Database, settings: Settings, storage: BaseStorage | None = None, *,
+                      store: Store | None = None) -> Dispatcher:
     dispatcher = Dispatcher(storage=storage or MemoryStorage())
     dispatcher["db"] = db
     dispatcher["settings"] = settings
+    if store is not None:  # the accounting platform is running (handlers get it as ``store``)
+        dispatcher["store"] = store
     middleware = UserMiddleware()
     dispatcher.message.outer_middleware(middleware)
     dispatcher.callback_query.outer_middleware(middleware)
@@ -64,7 +71,7 @@ async def on_error(event: ErrorEvent, db: Database) -> bool:
 
 async def set_commands(bot: Bot, settings: Settings) -> None:
     def commands(lang: str, *, admin: bool = False) -> list[BotCommand]:
-        names = USER_COMMANDS + (("admin",) if admin else ())
+        names = USER_COMMANDS + (ADMIN_COMMANDS if admin else ())
         return [BotCommand(command=name, description=t(lang, f"cmd_{name}")) for name in names]
 
     await bot.set_my_commands(commands(settings.default_lang))
@@ -126,6 +133,25 @@ async def prepare_bot(bot: Bot, settings: Settings) -> None:
         logger.warning("Cannot set the bot description: %s", error)
 
 
+async def start_platform(settings: Settings, bot: Bot, bot_username: str) -> tuple[Store, AppRunner] | None:
+    """Start the accounting platform next to the bot, on the same database file.
+
+    If it cannot start (for example, the port is taken), the bot keeps working without it.
+    """
+    store = Store(settings.db_path)
+    try:
+        await prepare_store(store, settings)
+        runner = await start_web(store, settings, bot=bot, bot_username=bot_username)
+    except Exception:
+        logger.exception("The accounting platform could not start; the bot keeps working without it")
+        await store.close()
+        return None
+    if not settings.web_base_url:
+        logger.warning("The platform has no public address: on Railway open Settings → Networking → "
+                       "Generate Domain (port %s), or set WEB_BASE_URL.", settings.web_port)
+    return store, runner
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings.from_env()
@@ -144,16 +170,23 @@ async def main() -> None:
 
     db = Database(settings.db_path)
     await db.connect()
+    platform: tuple[Store, AppRunner] | None = None
     try:
         await seed(db, settings)
         await prepare_bot(bot, settings)
         me = await bot.get_me()
+        if settings.web_enabled:
+            platform = await start_platform(settings, bot, me.username or "")
         logger.info("Bot @%s is running. Press Ctrl+C to stop.", me.username)
-        dispatcher = create_dispatcher(db, settings)
+        dispatcher = create_dispatcher(db, settings, store=platform[0] if platform else None)
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
     except TelegramUnauthorizedError:
         sys.exit("Telegram rejected BOT_TOKEN: it is wrong or was revoked. "
                  "Copy the current token from @BotFather → /mybots → API Token.")
     finally:
+        if platform is not None:
+            store, runner = platform
+            await runner.cleanup()
+            await store.close()
         await db.close()
         await bot.session.close()

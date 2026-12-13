@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Трансферлар") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Трансферлар") }}</h1>
+    <p class="sub">{{ _("Аэропорт ва шаҳар ичидаги қатновлар, ҳайдовчилар ва тўловлар") }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="/transfers/bot">{{ icon('download') }} {{ _("Ботдан") }}{% if bot_count %} · {{ bot_count }}{% endif %}</a>
+    <a class="btn btn-primary" href="/transfers/new">{{ icon('plus') }} {{ _("Янги трансфер") }}</a>
+  </div>
+</div>
+{% if bot_count %}
+<a class="notice notice-link" href="/transfers/bot">{{ icon('alert') }}<span>{{ _("Ботда {n} та янги трансфер буюртмаси бор — қабул қилинг.", n=bot_count) }}</span></a>
+{% endif %}
+<nav class="tabs mt" aria-label="{{ _('Ҳолати') }}">
+  {% for key, title in tabs %}
+  <a href="{{ url('/transfers', status=key) }}"{% if status == key %} class="active"{% endif %}>{{ _(title) }} · {{ counts.get(key, 0) }}</a>
+  {% endfor %}
+</nav>
+{% if status != 'planned' %}{{ m.period_tabs(period, presets) }}{% endif %}
+<form class="card filters" method="get" action="/transfers">
+  <input type="hidden" name="status" value="{{ status }}">
+  {% if status != 'planned' and period.preset != 'custom' %}<input type="hidden" name="period" value="{{ period.preset }}">{% endif %}
+  <label class="field field-search"><span class="field-label">{{ _("Қидириш") }}</span>
+    <input type="search" name="q" value="{{ search }}" placeholder="{{ _('Йўналиш, рейс, мижоз, ҳайдовчи') }}"></label>
+  <div class="filter-actions"><button class="btn btn-light btn-small">{{ icon('search') }} {{ _("Қидириш") }}</button></div>
+</form>
+{% if totals %}
+<div class="stats mt">
+  {% for currency, row in totals %}
+  <div class="stat">
+    <div class="stat-label">{{ _("{n} та трансфер", n=row.count) }}, {{ currency }}</div>
+    <div class="stat-value">{{ money(row.price, currency) }}</div>
+    <div class="stat-note">{{ _("Ҳайдовчиларга:") }} {{ money(row.cost, currency) }} · {{ _("фарқи:") }} {{ money(row.price - row.cost, currency) }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+<section class="card mt">
+  {% if jobs %}
+  {% include "transfers/_job_rows.html" %}
+  {% else %}
+  {{ m.empty("Трансфер топилмади" if search else "Бу ерда ҳали трансфер йўқ", "Янгисини қўшинг ёки ботдаги буюртмаларни қабул қилинг.") }}
+  {% endif %}
+</section>
+{% endblock %}

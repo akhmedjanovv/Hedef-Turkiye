@@ -55,6 +55,15 @@ def _handle(raw: str) -> str:
     return value.strip("@/ ")
 
 
+def _base_url(raw: str, railway_domain: str) -> str:
+    """WEB_BASE_URL, or the domain Railway generated for the service."""
+    value = (raw or "").strip().rstrip("/")
+    if value and not re.match(r"^https?://", value):
+        value = "https://" + value
+    domain = (railway_domain or "").strip().strip("/")
+    return value or (f"https://{domain}" if domain else "")
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = ""
@@ -76,6 +85,10 @@ class Settings:
     # Off: clients browse places and ask the admin for prices. On: prices and booking in the bot.
     booking_enabled: bool = False
     districts: tuple[str, ...] = DEFAULT_DISTRICTS
+    # The accounting web platform runs in the same process as the bot (see web/).
+    web_enabled: bool = True
+    web_port: int = 8080
+    web_base_url: str = ""  # e.g. https://name.up.railway.app — the /panel links point here
 
     @property
     def telegram_url(self) -> str | None:
@@ -128,4 +141,7 @@ class Settings:
             seed_demo=_bool(env("SEED_DEMO_DATA", ""), True),
             booking_enabled=_bool(env("BOOKING_ENABLED", ""), False),
             districts=_districts(env("DISTRICTS", "")),
+            web_enabled=_bool(env("WEB_ENABLED", ""), True),
+            web_port=_optional_int(env("PORT", "")) or _optional_int(env("WEB_PORT", "")) or 8080,
+            web_base_url=_base_url(env("WEB_BASE_URL", ""), env("RAILWAY_PUBLIC_DOMAIN", "")),
         )

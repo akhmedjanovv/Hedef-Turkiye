@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Кирим-чиқим") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Кирим-чиқим") }}</h1>
+    <p class="sub">
+      {%- if period.start and period.end %}{{ period.start|day }} — {{ period.end|day }}
+      {%- elif period.start %}{{ period.start|day }} {{ _("дан бошлаб") }}
+      {%- elif period.end %}{{ period.end|day }} {{ _("гача") }}
+      {%- else %}{{ _("Барча вақт") }}{% endif %} · {{ _("{n} та ёзув", n=totals.count) }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-in" href="{{ url('/tx/new', kind='in', back=request.path_qs) }}">{{ icon('plus') }} {{ _("Кирим") }}</a>
+    <a class="btn btn-out" href="{{ url('/tx/new', kind='out', back=request.path_qs) }}">{{ icon('minus') }} {{ _("Чиқим") }}</a>
+    <a class="btn btn-light" href="{{ url('/move/new', back=request.path_qs) }}">{{ icon('swap') }} {{ _("Ўтказма") }}</a>
+  </div>
+</div>
+
+{{ m.period_tabs(period, presets) }}
+
+<form class="card filters" method="get" action="/tx" data-autofilter>
+  {% if period.preset != 'custom' %}<input type="hidden" name="period" value="{{ period.preset }}">{% endif %}
+  {% if flt.contact_id %}<input type="hidden" name="contact" value="{{ flt.contact_id }}">{% endif %}
+  <label class="field"><span class="field-label">{{ _("Санадан") }}</span>
+    <input type="date" name="from" value="{{ request.query.get('from', '') }}"></label>
+  <label class="field"><span class="field-label">{{ _("Санагача") }}</span>
+    <input type="date" name="to" value="{{ request.query.get('to', '') }}"></label>
+  <label class="field"><span class="field-label">{{ _("Тури") }}</span>
+    <select name="kind">
+      <option value="">{{ _("Ҳаммаси") }}</option>
+      <option value="in"{% if flt.kind == 'in' %} selected{% endif %}>{{ _("Кирим") }}</option>
+      <option value="out"{% if flt.kind == 'out' %} selected{% endif %}>{{ _("Чиқим") }}</option>
+      <option value="move"{% if flt.kind == 'move' %} selected{% endif %}>{{ _("Ўтказма") }}</option>
+    </select></label>
+  <label class="field"><span class="field-label">{{ _("Касса") }}</span>
+    <select name="account">
+      <option value="">{{ _("Барча кассалар") }}</option>
+      {% for account in accounts %}<option value="{{ account.id }}"{% if flt.account_id == account.id %} selected{% endif %}>{{ account.label }}</option>{% endfor %}
+    </select></label>
+  <label class="field"><span class="field-label">{{ _("Категория") }}</span>
+    <select name="category">
+      <option value="">{{ _("Барча категориялар") }}</option>
+      {% for group, options in category_groups %}
+      <optgroup label="{{ group }}">{% for value, text in options %}<option value="{{ value }}"{% if flt.category_id == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</optgroup>
+      {% endfor %}
+    </select></label>
+  <label class="field field-search"><span class="field-label">{{ _("Қидириш") }}</span>
+    <input type="search" name="q" value="{{ flt.query }}" placeholder="{{ _('Изоҳ, контакт, категория') }}"></label>
+  <div class="filter-actions">
+    <button class="btn btn-light btn-small">{{ icon('search') }} {{ _("Кўрсатиш") }}</button>
+    {% if filtered %}<a class="btn btn-light btn-small" href="/tx">{{ _("Тозалаш") }}</a>{% endif %}
+  </div>
+</form>
+
+{% if contact %}
+<p class="filter-chip">{{ _("Контакт:") }} <a href="/contacts/{{ contact.id }}"><b>{{ contact.name }}</b></a>
+  <a class="chip-x" href="{{ here(contact=None, page=None) }}" title="{{ _('Олиб ташлаш') }}" aria-label="{{ _('Олиб ташлаш') }}">×</a></p>
+{% endif %}
+
+<div class="stats">
+  <div class="stat"><div class="stat-label">{{ _("Кирим") }}</div><div class="stat-value amount-in">{{ money(totals.income, base) }}</div></div>
+  <div class="stat"><div class="stat-label">{{ _("Чиқим") }}</div><div class="stat-value amount-out">{{ money(totals.expense, base) }}</div></div>
+  <div class="stat"><div class="stat-label">{{ _("Фойда") }}</div><div class="stat-value {{ 'amount-in' if totals.profit >= 0 else 'amount-out' }}">{{ money(totals.profit, base) }}</div></div>
+</div>
+{% if totals.other_in or totals.other_out %}
+<p class="muted small mt-s">{{ _("Фойдага кирмайди (депозитлар):") }} {{ _("олинди") }} {{ money(totals.other_in, base) }}, {{ _("қайтарилди") }} {{ money(totals.other_out, base) }}</p>
+{% endif %}
+
+<section class="card mt">
+  {% if txs %}
+  {% with group_days = true %}{% include "finance/_tx_rows.html" %}{% endwith %}
+  {{ m.pager(page, pages) }}
+  {% else %}
+  {{ m.empty("Бу даврда ёзув йўқ", "«Кирим» ёки «Чиқим» тугмаси билан қўшинг.") }}
+  {% endif %}
+</section>
+{% if txs %}
+<p class="mt"><a class="btn btn-light btn-small" href="{{ export_url }}">{{ icon('download') }} {{ _("Excel учун юклаб олиш (CSV)") }}</a></p>
+{% endif %}
+{% endblock %}

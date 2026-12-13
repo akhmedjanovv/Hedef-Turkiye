@@ -1,0 +1,136 @@
+{# Form fields and small pieces shared by all sections. Import with:
+   {% import "macros.html" as m with context %} #}
+
+{% macro csrf_input() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+
+{% macro error(form, name) %}
+{% if form.errors.get(name) %}<p class="field-error">{{ _(form.errors[name]) }}</p>{% endif %}
+{% endmacro %}
+
+{% macro input(form, name, label, type="text", hint="", required=False, inputmode="", placeholder="", cls="") %}
+<label class="field {{ cls }}{{ ' has-error' if form.errors.get(name) }}">
+  <span class="field-label">{{ _(label) }}{% if required %} <i class="req">*</i>{% endif %}</span>
+  <input type="{{ type }}" name="{{ name }}" value="{{ form.data.get(name, '') }}"
+         {%- if required %} required{% endif %}
+         {%- if inputmode %} inputmode="{{ inputmode }}"{% endif %}
+         {%- if placeholder %} placeholder="{{ placeholder }}"{% endif %}
+         {%- if type == 'text' %} autocomplete="off"{% endif %}>
+  {% if hint %}<span class="field-hint">{{ _(hint) }}</span>{% endif %}
+  {{ error(form, name) }}
+</label>
+{% endmacro %}
+
+{% macro money_input(form, name, label, currency="", hint="", required=False, cls="") %}
+<label class="field {{ cls }}{{ ' has-error' if form.errors.get(name) }}">
+  <span class="field-label">{{ _(label) }}{% if required %} <i class="req">*</i>{% endif %}</span>
+  <span class="money-input">
+    <input type="text" name="{{ name }}" value="{{ form.data.get(name, '') }}" inputmode="decimal" autocomplete="off"
+           placeholder="0"{% if required %} required{% endif %}>
+    <span class="money-currency" data-currency-label>{{ symbol(currency) if currency else '' }}</span>
+  </span>
+  {% if hint %}<span class="field-hint">{{ _(hint) }}</span>{% endif %}
+  {{ error(form, name) }}
+</label>
+{% endmacro %}
+
+{% macro select(form, name, label, options, required=False, empty="", hint="", cls="", attrs="") %}
+{% set current = form.data.get(name, '') %}
+<label class="field {{ cls }}{{ ' has-error' if form.errors.get(name) }}">
+  <span class="field-label">{{ _(label) }}{% if required %} <i class="req">*</i>{% endif %}</span>
+  <select name="{{ name }}"{% if required %} required{% endif %} {{ attrs|safe }}>
+    {% if empty %}<option value="">{{ _(empty) }}</option>{% endif %}
+    {% for value, text in options %}
+    <option value="{{ value }}"{% if value|string == current %} selected{% endif %}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  {% if hint %}<span class="field-hint">{{ _(hint) }}</span>{% endif %}
+  {{ error(form, name) }}
+</label>
+{% endmacro %}
+
+{% macro textarea(form, name, label, rows=2, cls="") %}
+<label class="field {{ cls }}{{ ' has-error' if form.errors.get(name) }}">
+  <span class="field-label">{{ _(label) }}</span>
+  <textarea name="{{ name }}" rows="{{ rows }}">{{ form.data.get(name, '') }}</textarea>
+  {{ error(form, name) }}
+</label>
+{% endmacro %}
+
+{% macro amount(minor, currency, kind="") %}
+<span class="amount{{ ' amount-in' if kind in ('in', 'move_in') }}{{ ' amount-out' if kind in ('out', 'move_out') }}">
+  {{- money(minor if kind not in ('out', 'move_out') else -minor, currency, signed=kind in ('in', 'move_in')) -}}
+</span>
+{% endmacro %}
+
+{% macro pager(page, pages) %}
+{% if pages > 1 %}
+<nav class="pager" aria-label="{{ _('Саҳифалар') }}">
+  {% if page > 1 %}<a class="btn btn-light" href="{{ here(page=page - 1) }}">{{ icon('back') }} {{ _('Олдинги') }}</a>{% endif %}
+  <span>{{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a class="btn btn-light" href="{{ here(page=page + 1) }}">{{ _('Кейинги') }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro empty(text, hint="") %}
+<div class="empty">
+  <p>{{ _(text) }}</p>
+  {% if hint %}<p class="muted">{{ _(hint) }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro badge(text, kind="") %}<span class="badge badge-{{ kind }}">{{ text }}</span>{% endmacro %}
+
+{% macro checkbox(form, name, label, hint="") %}
+<label class="check">
+  <input type="checkbox" name="{{ name }}" value="1"{% if form.data.get(name) == '1' %} checked{% endif %}>
+  <span>{{ _(label) }}{% if hint %}<span class="field-hint">{{ _(hint) }}</span>{% endif %}</span>
+</label>
+{% endmacro %}
+
+{# Choose a contact, or «+ Янги контакт» with a name and phone. Read it with forms.read_contact. #}
+{% macro contact_picker(form, name, label, contacts, kinds=None, new_kind="client", required=False, hint="") %}
+{% set current = form.data.get(name, '') %}
+<div class="field field-wide{{ ' has-error' if form.errors.get(name) or form.errors.get(name ~ '_name') }}" data-contact-picker>
+  <label class="field-label" for="pick-{{ name }}">{{ _(label) }}{% if required %} <i class="req">*</i>{% endif %}</label>
+  <select name="{{ name }}" id="pick-{{ name }}">
+    <option value="">{{ _("— Танланг —") if required else _("— Йўқ —") }}</option>
+    <option value="new"{% if current == 'new' %} selected{% endif %}>{{ _("+ Янги контакт қўшиш") }}</option>
+    {% for contact in contacts %}
+    <option value="{{ contact.id }}"{% if contact.id|string == current %} selected{% endif %}>{{ contact.label }}</option>
+    {% endfor %}
+  </select>
+  <div class="new-contact" data-new-contact{% if current != 'new' %} hidden{% endif %}>
+    <label class="field">
+      <span class="field-label">{{ _("Исми") }} <i class="req">*</i></span>
+      <input type="text" name="{{ name }}_name" value="{{ form.data.get(name ~ '_name', '') }}" maxlength="120" autocomplete="off">
+    </label>
+    <label class="field">
+      <span class="field-label">{{ _("Телефон") }}</span>
+      <input type="text" name="{{ name }}_phone" value="{{ form.data.get(name ~ '_phone', '') }}" maxlength="40" inputmode="tel" autocomplete="off">
+    </label>
+    {% if kinds %}
+    {% set chosen = form.data.get(name ~ '_kind', new_kind) %}
+    <label class="field">
+      <span class="field-label">{{ _("Ким") }}</span>
+      <select name="{{ name }}_kind">
+        {% for value, text in kinds %}<option value="{{ value }}"{% if value == chosen %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </label>
+    {% else %}
+    <input type="hidden" name="{{ name }}_kind" value="{{ new_kind }}">
+    {% endif %}
+  </div>
+  {% if hint %}<span class="field-hint">{{ _(hint) }}</span>{% endif %}
+  {{ error(form, name) }}{{ error(form, name ~ '_name') }}
+</div>
+{% endmacro %}
+
+{# A row of period links: Бугун · Бу ой · Ўтган ой · Бу йил · Ҳаммаси #}
+{% macro period_tabs(period, presets) %}
+<nav class="tabs" aria-label="{{ _('Давр') }}">
+  {% for key, title in presets.items() %}
+  <a href="{{ here(period=key, page=None, **{'from': None, 'to': None}) }}"{% if period.preset == key %} class="active" aria-current="true"{% endif %}>{{ _(title) }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}

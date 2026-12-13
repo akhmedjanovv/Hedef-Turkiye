@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% import "rentals/_state.html" as s with context %}
+{% block title %}{{ contract.object }}{% endblock %}
+{% block content %}
+<a class="back-link" href="/rent">{{ icon('back') }} {{ _("Ижара шартномалари") }}</a>
+<div class="page-head">
+  <div>
+    <h1>{{ contract.object }}</h1>
+    <p class="sub">№{{ contract.id }} · {{ contract.start_day|day }} — {{ contract.end_day|day }} · {{ _("{n} ой", n=contract.months) }}
+      {%- if not contract.is_active %} · <b>{{ _("ёпилган") }} {{ contract.closed_day|day }}</b>{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="/rent/{{ contract.id }}/edit">{{ icon('edit') }} {{ _("Таҳрирлаш") }}</a>
+  </div>
+</div>
+
+<section class="card">
+  <div class="actions">
+    {% for action in actions %}
+    <a class="btn {{ action.cls }}" href="{{ action.url }}">{{ icon(action.icon) }} {{ _(action.title) }}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="stats mt">
+  <div class="stat">
+    <div class="stat-label">{{ _("Мижоз қарзи") }}</div>
+    <div class="stat-value{{ ' amount-out' if tenant_debt > 0 }}">{{ money(tenant_debt if tenant_debt > 0 else 0, contract.currency) }}</div>
+    {% if tenant_debt < 0 %}<div class="stat-note">{{ _("Олдиндан тўланган:") }} {{ money(-tenant_debt, contract.currency) }}</div>{% endif %}
+  </div>
+  {% if contract.owner_rent %}
+  <div class="stat">
+    <div class="stat-label">{{ _("Уй эгасига тўлаш керак") }}</div>
+    <div class="stat-value{{ ' amount-out' if owner_debt > 0 }}">{{ money(owner_debt if owner_debt > 0 else 0, contract.currency) }}</div>
+    {% if owner_debt < 0 %}<div class="stat-note">{{ _("Олдиндан тўланган:") }} {{ money(-owner_debt, contract.currency) }}</div>{% endif %}
+  </div>
+  {% endif %}
+  {% if contract.deposit or contract.money.deposit_held %}
+  <div class="stat">
+    <div class="stat-label">{{ _("Депозит қўлимизда") }}</div>
+    <div class="stat-value">{{ money(contract.money.deposit_held, contract.currency) }}</div>
+    <div class="stat-note">{{ _("Шартномада:") }} {{ money(contract.deposit, contract.currency) }}</div>
+  </div>
+  {% endif %}
+  <div class="stat">
+    <div class="stat-label">{{ _("Фойда (тушган пулдан)") }}</div>
+    <div class="stat-value {{ 'amount-in' if contract.money.profit >= 0 else 'amount-out' }}">{{ money(contract.money.profit, contract.currency) }}</div>
+    <div class="stat-note">{{ _("Шартнома бўйича кутилган:") }} {{ money(contract.expected_profit, contract.currency) }}</div>
+  </div>
+</div>
+
+<div class="grid-2 mt">
+  <section class="card">
+    <h2>{{ _("Шартнома") }}</h2>
+    <dl class="kv">
+      <dt>{{ _("Мижоз") }}</dt>
+      <dd><a href="/contacts/{{ contract.tenant_id }}">{{ contract.tenant_name }}</a>{% if contract.tenant_phone %} · <a href="tel:{{ contract.tenant_phone|replace(' ', '') }}">{{ contract.tenant_phone }}</a>{% endif %}</dd>
+      <dt>{{ _("Уй эгаси") }}</dt>
+      <dd>{% if contract.owner_id %}<a href="/contacts/{{ contract.owner_id }}">{{ contract.owner_name }}</a>{% else %}—{% endif %}</dd>
+      <dt>{{ _("Ойлик ижара") }}</dt><dd>{{ money(contract.rent, contract.currency) }}</dd>
+      <dt>{{ _("Уй эгасига ойига") }}</dt><dd>{{ money(contract.owner_rent, contract.currency) if contract.owner_rent else '—' }}</dd>
+      <dt>{{ _("Депозит") }}</dt><dd>{{ money(contract.deposit, contract.currency) if contract.deposit else '—' }}</dd>
+      <dt>{{ _("Комиссия") }}</dt>
+      <dd>{% if contract.commission %}{{ money(contract.commission, contract.currency) }} <span class="muted">({{ _("олинди") }} {{ money(contract.money.commission_paid, contract.currency) }})</span>{% else %}—{% endif %}</dd>
+      {% if property_name %}<dt>{{ _("Ботдаги объект") }}</dt><dd>{{ property_name }}</dd>{% endif %}
+      {% if contract.note %}<dt>{{ _("Изоҳ") }}</dt><dd class="pre">{{ contract.note }}</dd>{% endif %}
+    </dl>
+  </section>
+  <section class="card">
+    <h2>{{ _("Ҳолати") }}</h2>
+    {% if contract.is_active %}
+    <form method="post" action="/rent/{{ contract.id }}/close" data-confirm="{{ _('Шартнома ёпилсинми?') }}">
+      {{ m.csrf_input() }}
+      <p class="muted">{{ _("Мижоз чиқиб кетганда ёпинг: ёпилиш санасидан кейинги ойлар ҳисобланмайди.") }}</p>
+      <label class="field"><span class="field-label">{{ _("Ёпилиш санаси") }}</span>
+        <input type="date" name="closed_day" value="{{ today.isoformat() }}" required></label>
+      <div class="form-actions"><button class="btn btn-light">{{ icon('check') }} {{ _("Шартномани ёпиш") }}</button></div>
+    </form>
+    {% else %}
+    <p>{{ _("Ёпилган сана:") }} <b>{{ contract.closed_day|day }}</b></p>
+    {% if contract.money.deposit_held > 0 %}
+    <div class="notice">{{ icon('alert') }}<div>{{ _("Депозит ҳали қайтарилмаган:") }} <b>{{ money(contract.money.deposit_held, contract.currency) }}</b></div></div>
+    {% endif %}
+    <form method="post" action="/rent/{{ contract.id }}/reopen" class="mt">
+      {{ m.csrf_input() }}
+      <button class="btn btn-light btn-small">{{ _("Қайта очиш") }}</button>
+    </form>
+    {% endif %}
+    {% if user.is_admin and not txs %}
+    <form method="post" action="/rent/{{ contract.id }}/delete" class="mt" data-confirm="{{ _('Шартнома бутунлай ўчирилсинми?') }}">
+      {{ m.csrf_input() }}
+      <button class="btn btn-danger btn-small">{{ icon('trash') }} {{ _("Ўчириш") }}</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card mt">
+  <h2>{{ _("Тўлов жадвали") }}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="hide-sm">№</th>
+          <th>{{ _("Тўлов куни") }}</th>
+          <th class="num">{{ _("Мижоздан") }}</th>
+          {% if contract.owner_rent %}<th class="num">{{ _("Уй эгасига") }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in schedule %}
+        <tr{% if not row.counted and not contract.is_active %} class="row-muted"{% endif %}>
+          <td class="hide-sm">{{ row.number }}</td>
+          <td class="nowrap">{{ row.due.strftime("%d.%m.%Y") }}<span class="hide-sm">, {{ weekday(row.due) }}</span></td>
+          <td class="num">{{ s.state(row.tenant_state(today), row.rent_paid, row.rent, contract.currency) }}</td>
+          {% if contract.owner_rent %}<td class="num">{{ s.state(row.owner_state(today), row.owner_paid, row.owner_rent, contract.currency) }}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card mt">
+  <h2>{{ _("Тўловлар") }}</h2>
+  {% if txs %}
+  {% include "finance/_tx_rows.html" %}
+  {% else %}
+  {{ m.empty("Ҳали тўлов йўқ", "Юқоридаги тугмалар билан киритинг: тўлов шу шартномага боғланади.") }}
+  {% endif %}
+</section>
+{% endblock %}

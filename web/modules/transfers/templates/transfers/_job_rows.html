@@ -1,0 +1,24 @@
+{# Rides as a list. Needs: jobs, statuses; optional show_status. #}
+{% import "macros.html" as m with context %}
+<ul class="list-plain">
+  {% for job in jobs %}
+  <li>
+    <div class="when"><b>{{ job.day.strftime('%d.%m') }}</b><span>{{ job.time or '—' }}</span></div>
+    <div class="grow">
+      <a class="row-link" href="/transfers/{{ job.id }}">{{ job.route }}</a>
+      {% if job.status != 'planned' %}{{ m.badge(_(statuses[job.status]), 'ok' if job.status == 'done' else '') }}{% endif %}
+      <div class="meta">
+        {% if job.client_name %}<span>{{ job.client_name }}</span>{% endif %}
+        {% if job.driver_name %}<span>{{ _("ҳайдовчи:") }}&nbsp;{{ job.driver_name }}</span>{% elif job.status == 'planned' %}<span class="warn">{{ _("ҳайдовчи йўқ") }}</span>{% endif %}
+        {% if job.flight %}<span class="nowrap">{{ job.flight }}</span>{% endif %}
+        <span class="nowrap">{{ _("{n} киши", n=job.passengers) }}</span>
+      </div>
+    </div>
+    <div class="right">
+      <span class="amount">{{ money(job.price, job.currency) }}</span>
+      {% if job.status == 'done' and job.client_left %}<div class="small amount-out nowrap">{{ _("тўланмаган") }} {{ money(job.client_left, job.currency) }}</div>
+      {% elif job.status == 'done' and job.driver_left %}<div class="small muted nowrap">{{ _("ҳайдовчига") }} {{ money(job.driver_left, job.currency) }}</div>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>

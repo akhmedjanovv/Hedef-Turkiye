@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ contact.name if contact else _("Янги контакт") }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ '/contacts/' ~ contact.id if contact else '/contacts' }}">{{ icon('back') }} {{ _("Орқага") }}</a>
+<div class="page-head"><h1>{{ contact.name if contact else _("Янги контакт") }}</h1></div>
+<form method="post" class="card form-card">
+  {{ m.csrf_input() }}
+  <div class="form-grid">
+    {{ m.input(form, "name", "Исми ёки номи", required=True, cls="field-wide") }}
+    {{ m.select(form, "kind", "Ким", kind_options, required=True) }}
+    {{ m.input(form, "phone", "Телефон", inputmode="tel", placeholder="+90 5xx xxx xx xx") }}
+    {{ m.input(form, "telegram", "Telegram", placeholder="@username") }}
+    {{ m.textarea(form, "note", "Изоҳ", rows=3, cls="field-wide") }}
+    {% if contact %}{{ m.checkbox(form, "is_archived", "Архивга олиш", hint="Рўйхатларда кўринмайди, тарихи сақланади.") }}{% endif %}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary">{{ icon('check') }} {{ _("Сақлаш") }}</button>
+    <a class="btn btn-light" href="{{ '/contacts/' ~ contact.id if contact else '/contacts' }}">{{ _("Бекор қилиш") }}</a>
+  </div>
+</form>
+{% endblock %}

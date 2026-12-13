@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Ижара") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Ижара шартномалари") }}</h1>
+    <p class="sub">{{ _("Узоқ муддатли ижара: мижоз, уй эгаси ва ойлик тўловлар") }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-primary" href="/rent/new">{{ icon('plus') }} {{ _("Янги шартнома") }}</a>
+  </div>
+</div>
+<nav class="tabs" aria-label="{{ _('Ҳолати') }}">
+  {% for key, title in tabs %}
+  <a href="{{ here(status=key) }}"{% if status == key %} class="active"{% endif %}>{{ _(title) }} · {{ counts.get(key, 0) }}</a>
+  {% endfor %}
+</nav>
+<form class="card filters" method="get" action="/rent">
+  <input type="hidden" name="status" value="{{ status }}">
+  <label class="field field-search"><span class="field-label">{{ _("Қидириш") }}</span>
+    <input type="search" name="q" value="{{ search }}" placeholder="{{ _('Манзил, мижоз, уй эгаси, телефон') }}"></label>
+  <div class="filter-actions"><button class="btn btn-light btn-small">{{ icon('search') }} {{ _("Қидириш") }}</button></div>
+</form>
+{% if debt_totals %}
+<div class="stats mt">
+  {% for currency, amount in debt_totals %}
+  <div class="stat"><div class="stat-label">{{ _("Мижозлар қарзи") }}, {{ currency }}</div><div class="stat-value amount-out">{{ money(amount, currency) }}</div></div>
+  {% endfor %}
+</div>
+{% endif %}
+<section class="card mt">
+  {% if rows %}
+  <ul class="list-plain">
+    {% for row in rows %}
+    {% set contract = row.contract %}
+    <li>
+      <div class="grow">
+        <a class="row-link" href="/rent/{{ contract.id }}">{{ contract.object }}</a>
+        {% if not contract.is_active %}{{ m.badge(_("ёпилган")) }}{% endif %}
+        <div class="meta">
+          <span>№{{ contract.id }}</span>
+          <span>{{ contract.tenant_name }}</span>
+          <span class="nowrap">{{ contract.start_day|day }} — {{ contract.end_day|day }}</span>
+          <span class="nowrap">{{ money(contract.rent, contract.currency) }} / {{ _("ой") }}</span>
+        </div>
+      </div>
+      <div class="right">
+        {% if row.debt > 0 %}
+        <span class="amount amount-out">{{ money(row.debt, contract.currency) }}</span><div class="muted small">{{ _("қарз") }}</div>
+        {% elif row.next and contract.is_active %}
+        <span class="small nowrap">{{ row.next.due|day }}</span><div class="muted small">{{ _("кейинги тўлов") }}</div>
+        {% else %}
+        {{ m.badge(_("ҳисоб-китоб тўлиқ"), 'ok') }}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {{ m.empty("Шартнома топилмади" if search else "Бу ерда ҳали шартнома йўқ", "«Янги шартнома» тугмаси билан қўшинг: ойлик тўловлар жадвали ўзи тузилади.") }}
+  {% endif %}
+</section>
+{% endblock %}

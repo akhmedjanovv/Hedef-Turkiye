@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Кириш") }}{% endblock %}
+{% block content %}
+<section class="login-card card">
+  <img src="/static/favicon.svg" alt="" width="64" height="64">
+  <h1>{{ _("Ҳисоб-китоб платформаси") }}</h1>
+  {% if error %}<div class="flash flash-error" role="alert">{{ _(error) }}</div>{% endif %}
+  <p>{{ _("Кириш учун Telegram'да ботга") }} <code>/panel</code> {{ _("буйруғини юборинг ва келган «Платформага кириш» тугмасини босинг.") }}</p>
+  <p class="muted">{{ _("Ҳавола 10 дақиқа ишлайди ва бир марта очилади. Пароль керак эмас.") }}</p>
+  {% if bot_username %}
+  <a class="btn btn-primary" href="https://t.me/{{ bot_username }}?start=panel" rel="noopener">{{ _("Ботни очиш") }}</a>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ job.route }}{% endblock %}
+{% block content %}
+<a class="back-link" href="/transfers">{{ icon('back') }} {{ _("Трансферлар") }}</a>
+<div class="page-head">
+  <div>
+    <h1>{{ job.route }}</h1>
+    <p class="sub">№{{ job.id }} · {{ day_label(job.day) }}{% if job.time %}, {{ job.time }}{% endif %} · <b>{{ _(statuses[job.status]) }}</b></p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="/transfers/{{ job.id }}/edit">{{ icon('edit') }} {{ _("Таҳрирлаш") }}</a>
+  </div>
+</div>
+<section class="card">
+  <div class="actions">
+    <a class="btn btn-in" href="{{ pay_client }}">{{ icon('plus') }} {{ _("Мижоздан тўлов") }}</a>
+    <a class="btn btn-out" href="{{ pay_driver }}">{{ icon('minus') }} {{ _("Ҳайдовчига тўлаш") }}</a>
+    <a class="btn btn-light" href="{{ pay_other }}">{{ icon('minus') }} {{ _("Бошқа харажат") }}</a>
+  </div>
+</section>
+<div class="stats mt">
+  <div class="stat">
+    <div class="stat-label">{{ _("Нархи") }}</div>
+    <div class="stat-value">{{ money(job.price, job.currency) }}</div>
+    <div class="stat-note">{{ _("Мижоз тўлади:") }} {{ money(job.paid.client, job.currency) }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">{{ _("Ҳайдовчи ҳақи") }}</div>
+    <div class="stat-value">{{ money(job.driver_cost, job.currency) }}</div>
+    <div class="stat-note">{{ _("Тўланди:") }} {{ money(job.paid.driver, job.currency) }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">{{ _("Фойда (тушган пулдан)") }}</div>
+    <div class="stat-value {{ 'amount-in' if job.paid.profit >= 0 else 'amount-out' }}">{{ money(job.paid.profit, job.currency) }}</div>
+    <div class="stat-note">{{ _("Кутилган:") }} {{ money(job.expected_profit, job.currency) }}</div>
+  </div>
+</div>
+<div class="grid-2 mt">
+  <section class="card">
+    <h2>{{ _("Маълумот") }}</h2>
+    <dl class="kv">
+      <dt>{{ _("Мижоз") }}</dt>
+      <dd>{% if job.client_id %}<a href="/contacts/{{ job.client_id }}">{{ job.client_name }}</a>{% if job.client_phone %} · <a href="tel:{{ job.client_phone|replace(' ', '') }}">{{ job.client_phone }}</a>{% endif %}{% else %}—{% endif %}</dd>
+      <dt>{{ _("Ҳайдовчи") }}</dt>
+      <dd>{% if job.driver_id %}<a href="/contacts/{{ job.driver_id }}">{{ job.driver_name }}</a>{% else %}<span class="warn">{{ _("танланмаган") }}</span>{% endif %}</dd>
+      <dt>{{ _("Машина") }}</dt><dd>{{ _(vehicles[job.vehicle]) if job.vehicle in vehicles else '—' }} · {{ _("{n} киши", n=job.passengers) }}</dd>
+      {% if job.flight %}<dt>{{ _("Рейс") }}</dt><dd>{{ job.flight }}</dd>{% endif %}
+      {% if job.bot_order_id %}<dt>{{ _("Бот") }}</dt><dd>{{ _("Буюртма") }} №{{ job.bot_order_id }}</dd>{% endif %}
+      {% if job.note %}<dt>{{ _("Изоҳ") }}</dt><dd class="pre">{{ job.note }}</dd>{% endif %}
+    </dl>
+  </section>
+  <section class="card">
+    <h2>{{ _("Ҳолати") }}</h2>
+    <form method="post" action="/transfers/{{ job.id }}/status" class="actions">
+      {{ m.csrf_input() }}
+      {% if job.status != 'done' %}<button class="btn btn-in" name="status" value="done">{{ icon('check') }} {{ _("Бажарилди") }}</button>{% endif %}
+      {% if job.status != 'planned' %}<button class="btn btn-light" name="status" value="planned">{{ icon('clock') }} {{ _("Режага қайтариш") }}</button>{% endif %}
+      {% if job.status != 'cancelled' %}<button class="btn btn-danger" name="status" value="cancelled">{{ _("Бекор қилиш") }}</button>{% endif %}
+    </form>
+    {% if user.is_admin and not txs %}
+    <form method="post" action="/transfers/{{ job.id }}/delete" class="mt" data-confirm="{{ _('Трансфер бутунлай ўчирилсинми?') }}">
+      {{ m.csrf_input() }}
+      <button class="btn btn-danger btn-small">{{ icon('trash') }} {{ _("Ўчириш") }}</button>
+    </form>
+    {% endif %}
+  </section>
+</div>
+<section class="card mt">
+  <h2>{{ _("Тўловлар") }}</h2>
+  {% if txs %}
+  {% include "finance/_tx_rows.html" %}
+  {% else %}
+  {{ m.empty("Ҳали тўлов йўқ", "Юқоридаги тугмалар билан киритинг.") }}
+  {% endif %}
+</section>
+{% endblock %}

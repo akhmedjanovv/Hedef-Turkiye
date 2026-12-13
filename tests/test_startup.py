@@ -25,7 +25,8 @@ async def test_prepare_bot_takes_over_an_existing_bot():
     assert session.short_descriptions["uz"] == t("uz_cyrl", "bot_short_description")
     admin_menus = [m for m in session.requests if isinstance(m, SetMyCommands) and m.scope is not None]
     assert admin_menus and admin_menus[0].scope.chat_id == ADMIN
-    assert "admin" in [command.command for command in admin_menus[0].commands]
+    admin_commands = [command.command for command in admin_menus[0].commands]
+    assert "admin" in admin_commands and "panel" in admin_commands
 
 
 async def test_prepare_bot_without_webhook_does_not_delete_it():

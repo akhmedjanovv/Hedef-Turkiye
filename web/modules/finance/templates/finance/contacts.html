@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Контактлар") }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _("Контактлар") }}</h1>
+    <p class="sub">{{ _("Мижозлар, уй эгалари, ҳайдовчилар ва ҳамкорлар") }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{{ url('/contacts/new', kind=kind) }}">{{ icon('plus') }} {{ _("Янги контакт") }}</a>
+  </div>
+</div>
+<nav class="tabs" aria-label="{{ _('Турлари') }}">
+  <a href="{{ here(kind=None, page=None) }}"{% if not kind %} class="active"{% endif %}>{{ _("Ҳаммаси") }}</a>
+  {% for code, title in kinds.items() %}
+  <a href="{{ here(kind=code, page=None) }}"{% if kind == code %} class="active"{% endif %}>{{ _(title) }}</a>
+  {% endfor %}
+</nav>
+<form class="card filters" method="get" action="/contacts">
+  {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  <label class="field field-search"><span class="field-label">{{ _("Қидириш") }}</span>
+    <input type="search" name="q" value="{{ search }}" placeholder="{{ _('Исм, телефон, изоҳ') }}"></label>
+  <label class="check"><input type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}><span>{{ _("Архивдагилар ҳам") }}</span></label>
+  <div class="filter-actions"><button class="btn btn-light btn-small">{{ icon('search') }} {{ _("Қидириш") }}</button></div>
+</form>
+<section class="card mt">
+  {% if contacts %}
+  <p class="muted small">{{ _("{n} та контакт", n=count) }}</p>
+  <ul class="list-plain">
+    {% for contact in contacts %}
+    <li>
+      <div class="grow">
+        <a class="row-link" href="/contacts/{{ contact.id }}">{{ contact.name }}</a>
+        {% if contact.is_archived %}{{ m.badge(_("архив")) }}{% endif %}
+        <div class="meta">
+          <span>{{ _(kinds[contact.kind]) if contact.kind in kinds else contact.kind }}</span>
+          {% if contact.phone %}<a href="tel:{{ contact.phone|replace(' ', '') }}">{{ contact.phone }}</a>{% endif %}
+          {% if contact.telegram %}<a href="https://t.me/{{ contact.telegram }}" target="_blank" rel="noopener">@{{ contact.telegram }}</a>{% endif %}
+        </div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {{ m.pager(page, pages) }}
+  {% else %}
+  {{ m.empty("Контакт топилмади" if search else "Ҳали контакт йўқ", "Контактлар тўлов ёки шартнома киритилганда ҳам қўшилади.") }}
+  {% endif %}
+</section>
+{% endblock %}
