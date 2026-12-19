@@ -1,8 +1,10 @@
 """SQLite storage built on aiosqlite.
 
 Tables: users, properties (hostels/apartments), rooms (bookable room or bed types
-of a property), bookings, transfers, transfer_prices, support_links and leads
-(«what place, where, for whom» requests clients send from the 🏨 section).
+of a property), bookings, transfers, transfer_prices, support_links, leads
+(«what place, where, for whom» requests clients send from the 🏨 section), tickets
+(who of the admins took or answered a client's request) and chat_moves (the admin
+group's new ID after Telegram turned it into a supergroup).
 """
 
 from __future__ import annotations
@@ -109,11 +111,14 @@ CREATE TABLE IF NOT EXISTS transfer_prices (
     PRIMARY KEY (vehicle, airport)
 );
 
+-- Client messages in the admin chats: an admin's «Reply» to one goes back to that client.
 CREATE TABLE IF NOT EXISTS support_links (
     chat_id     INTEGER NOT NULL,
     message_id  INTEGER NOT NULL,
     user_id     INTEGER NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    ticket_id   INTEGER,  -- the request the message belongs to
+    header      TEXT,     -- the request's own message (HTML), to show who took or answered it
     PRIMARY KEY (chat_id, message_id)
 );
 
@@ -127,6 +132,28 @@ CREATE TABLE IF NOT EXISTS leads (
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
+
+-- A client's request as the admins handle it: who took it («🙋 Мен жавоб бераман»)
+-- and who answered it. One per lead, price question or new chat with a manager.
+CREATE TABLE IF NOT EXISTS tickets (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id        INTEGER NOT NULL,
+    lead_id        INTEGER,
+    taken_by       INTEGER,
+    taken_name     TEXT,
+    taken_at       TEXT,
+    answered_by    INTEGER,
+    answered_name  TEXT,
+    answered_at    TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_lead ON tickets(lead_id);
+
+-- Telegram gives a group a new ID when it becomes a supergroup.
+CREATE TABLE IF NOT EXISTS chat_moves (
+    old_id  INTEGER PRIMARY KEY,
+    new_id  INTEGER NOT NULL
+);
 """
 
 
@@ -342,6 +369,37 @@ class Transfer:
 
 
 @dataclass
+class Ticket:
+    """A client's request as the admins handle it. Times are UTC, 'YYYY-MM-DD HH:MM:SS'."""
+
+    id: int
+    user_id: int
+    lead_id: int | None
+    taken_by: int | None
+    taken_name: str | None
+    taken_at: str | None
+    answered_by: int | None
+    answered_name: str | None
+    answered_at: str | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: aiosqlite.Row) -> Ticket:
+        return cls(
+            id=row["id"],
+            user_id=row["user_id"],
+            lead_id=row["lead_id"],
+            taken_by=row["taken_by"],
+            taken_name=row["taken_name"],
+            taken_at=row["taken_at"],
+            answered_by=row["answered_by"],
+            answered_name=row["answered_name"],
+            answered_at=row["answered_at"],
+            created_at=row["created_at"],
+        )
+
+
+@dataclass
 class Lead:
     """A client's request from the 🏨 section: kind, district, who it is for."""
 
@@ -440,6 +498,12 @@ class Database:
             )
         # The separate «house» type was merged into apartments.
         await self._write(f"UPDATE properties SET kind = 'apartment' WHERE kind NOT IN {PROPERTY_KINDS}")
+        # Requests show who took and who answered them (added with the tickets table).
+        link_columns = {row["name"] for row in await self._all("PRAGMA table_info(support_links)")}
+        for column, definition in (("ticket_id", "INTEGER"), ("header", "TEXT")):
+            if column not in link_columns:
+                await self._write(f"ALTER TABLE support_links ADD COLUMN {column} {definition}")
+        await self._write("CREATE INDEX IF NOT EXISTS idx_support_ticket ON support_links(ticket_id)")
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -779,17 +843,90 @@ class Database:
 
     # -------------------------------------------------------------- support
 
-    async def add_support_link(self, chat_id: int, message_id: int, user_id: int) -> None:
+    async def add_support_link(
+        self, chat_id: int, message_id: int, user_id: int, ticket_id: int | None = None, header: str | None = None
+    ) -> None:
+        """Remember whose message this is in an admin chat. ``header``: the text of the request itself."""
         await self._write(
-            "INSERT OR REPLACE INTO support_links (chat_id, message_id, user_id) VALUES (?, ?, ?)",
-            (chat_id, message_id, user_id),
+            "INSERT OR REPLACE INTO support_links (chat_id, message_id, user_id, ticket_id, header) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (chat_id, message_id, user_id, ticket_id, header),
         )
 
-    async def get_support_user(self, chat_id: int, message_id: int) -> int | None:
+    async def get_support_link(self, chat_id: int, message_id: int) -> tuple[int, int | None] | None:
+        """(client id, request id) of a message in an admin chat."""
         row = await self._one(
-            "SELECT user_id FROM support_links WHERE chat_id = ? AND message_id = ?", (chat_id, message_id)
+            "SELECT user_id, ticket_id FROM support_links WHERE chat_id = ? AND message_id = ?", (chat_id, message_id)
         )
-        return row["user_id"] if row else None
+        return (row["user_id"], row["ticket_id"]) if row else None
+
+    async def get_support_user(self, chat_id: int, message_id: int) -> int | None:
+        link = await self.get_support_link(chat_id, message_id)
+        return link[0] if link else None
+
+    # -------------------------------------------------------------- tickets
+
+    async def create_ticket(self, user_id: int, lead_id: int | None = None) -> int:
+        ticket_id, _ = await self._write("INSERT INTO tickets (user_id, lead_id) VALUES (?, ?)", (user_id, lead_id))
+        return ticket_id
+
+    async def get_ticket(self, ticket_id: int) -> Ticket | None:
+        row = await self._one("SELECT * FROM tickets WHERE id = ?", (ticket_id,))
+        return Ticket.from_row(row) if row else None
+
+    async def lead_tickets(self, lead_ids: Iterable[int]) -> dict[int, Ticket]:
+        """lead id → its ticket, for leads sent after tickets were added."""
+        ids = list(lead_ids)
+        if not ids:
+            return {}
+        marks = ", ".join("?" * len(ids))
+        rows = await self._all(f"SELECT * FROM tickets WHERE lead_id IN ({marks}) ORDER BY id", ids)
+        return {row["lead_id"]: Ticket.from_row(row) for row in rows}
+
+    async def take_ticket(self, ticket_id: int, admin_id: int, admin_name: str) -> bool:
+        """«🙋 Мен жавоб бераман». False if another admin was first or it is already answered."""
+        _, changed = await self._write(
+            "UPDATE tickets SET taken_by = ?, taken_name = ?, taken_at = datetime('now') "
+            "WHERE id = ? AND taken_by IS NULL AND answered_by IS NULL",
+            (admin_id, admin_name, ticket_id),
+        )
+        return changed > 0
+
+    async def answer_ticket(self, ticket_id: int, admin_id: int, admin_name: str) -> bool:
+        """The first answer to the client through the bot. False if the request was already answered."""
+        _, changed = await self._write(
+            "UPDATE tickets SET answered_by = ?, answered_name = ?, answered_at = datetime('now') "
+            "WHERE id = ? AND answered_by IS NULL",
+            (admin_id, admin_name, ticket_id),
+        )
+        return changed > 0
+
+    async def ticket_headers(self, ticket_id: int) -> list[tuple[int, int, str]]:
+        """(chat id, message id, text) of the request's message in every admin chat."""
+        rows = await self._all(
+            "SELECT chat_id, message_id, header FROM support_links WHERE ticket_id = ? AND header IS NOT NULL "
+            "ORDER BY chat_id, message_id",
+            (ticket_id,),
+        )
+        return [(row["chat_id"], row["message_id"], row["header"]) for row in rows]
+
+    # ------------------------------------------------------------ chat moves
+
+    async def save_chat_move(self, old_id: int, new_id: int) -> bool:
+        """The group ``old_id`` is now ``new_id``. False if this was already known."""
+        _, changed = await self._write(
+            "INSERT OR IGNORE INTO chat_moves (old_id, new_id) VALUES (?, ?)", (old_id, new_id)
+        )
+        return changed > 0
+
+    async def current_chat_id(self, chat_id: int) -> int:
+        """The chat's ID now: a group that became a supergroup has a new one."""
+        for _ in range(3):  # a group moves only once; the limit just guards against loops
+            row = await self._one("SELECT new_id FROM chat_moves WHERE old_id = ?", (chat_id,))
+            if row is None:
+                break
+            chat_id = row["new_id"]
+        return chat_id
 
     # ---------------------------------------------------------------- leads
 

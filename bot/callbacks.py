@@ -109,3 +109,9 @@ class AdmCB(CallbackData, prefix="adm"):
     act: str
     id: int = 0
     val: str = ""
+
+
+class TicketCB(CallbackData, prefix="tk"):
+    """«🙋 Мен жавоб бераман» under a client's request in the admin chat."""
+
+    id: int

@@ -20,6 +20,7 @@ from tests.telegram_mock import MockSession, Telegram, make_bot
 pytest_plugins = ("tests.web_kit",)
 
 ADMIN = 1000
+ADMIN2 = 1001
 ADMIN_GROUP = -100123
 CLIENT = 2000
 CLIENT2 = 3000
@@ -77,6 +78,15 @@ async def tg(seeded_db):
 async def tg_group(seeded_db):
     """Notifications go to an admin group instead of private chats."""
     telegram = await _telegram(seeded_db, make_settings(admin_chat_id=ADMIN_GROUP))
+    yield telegram
+    telegram.close()
+
+
+@pytest_asyncio.fixture
+async def tg_team(seeded_db):
+    """Two admins and their group, with the production default (clients send requests, booking off)."""
+    settings = make_settings(admin_ids=frozenset({ADMIN, ADMIN2}), admin_chat_id=ADMIN_GROUP, booking_enabled=False)
+    telegram = await _telegram(seeded_db, settings)
     yield telegram
     telegram.close()
 

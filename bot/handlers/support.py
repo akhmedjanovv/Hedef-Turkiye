@@ -2,6 +2,8 @@
 
 Client messages are forwarded to the admin chat(s). An admin answers simply by
 replying ("Reply") to the forwarded message — the bot copies the answer back.
+Each new request comes with «🙋 Мен жавоб бераман», and its message then shows
+which admin took or answered it (see services/tickets.py).
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 from urllib.parse import quote
 
@@ -19,7 +22,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReactionTypeEmoji
 from aiogram.types import User as TgUser
 
-from bot.callbacks import SupportCB
+from bot.callbacks import SupportCB, TicketCB
 from bot.config import Settings
 from bot.constants import AUDIENCE_EMOJI, KIND_EMOJI, PRICE_REQUEST_COOLDOWN
 from bot.db import Database, Property
@@ -27,8 +30,9 @@ from bot.i18n import normalize_lang, t
 from bot.keyboards import support_kb
 from bot.services.catalog import kind_title
 from bot.services.messages import edit_or_send
-from bot.services.notify import admin_lang
+from bot.services.notify import admin_lang, admin_targets, deliver, group_moved
 from bot.services.render import client_line
+from bot.services.tickets import busy_alert, refresh_ticket, take_kb
 from bot.states import SupportStates
 from bot.utils import esc, truncate
 
@@ -37,11 +41,12 @@ logger = logging.getLogger(__name__)
 router = Router(name="support")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 
-# Registered before everything else so admin replies are never taken for other input.
+# The admin side, registered before everything else so admin replies are never taken for
+# other input: «Reply» answers, «🙋 Мен жавоб бераман» and the admin group's new ID.
 reply_router = Router(name="support_reply")
 
-# (client id, what was asked) → when admins were last told about it.
-_recent_requests: dict[tuple[int, str], float] = {}
+# (client id, what was asked) → when admins were last told about it, and the request's ticket.
+_recent_requests: dict[tuple[int, str], tuple[float, int]] = {}
 # How much of the client's own «✍️ Бошқа» text goes into the ready-made message to the admin.
 DRAFT_NOTE_LIMIT = 80
 
@@ -58,36 +63,42 @@ async def start_support(cb: CallbackQuery, state: FSMContext, lang: str) -> None
     await cb.message.answer(t(lang, "support_intro"), reply_markup=support_kb(lang))
 
 
-def _is_repeat(client_id: int, topic: str) -> bool:
-    """The client already sent the same request a few minutes ago (e.g. a double tap)."""
-    asked_at = _recent_requests.get((client_id, topic))
-    return asked_at is not None and time.monotonic() - asked_at < PRICE_REQUEST_COOLDOWN
+def _recent_ticket(client_id: int, topic: str) -> int | None:
+    """The same request the client sent a few minutes ago (e.g. a double tap), if any."""
+    recent = _recent_requests.get((client_id, topic))
+    if recent is None or time.monotonic() - recent[0] >= PRICE_REQUEST_COOLDOWN:
+        return None
+    return recent[1]
 
 
 async def _notify_admins(
-    db: Database, settings: Settings, bot: Bot, client_id: int, render: Callable[[str], str]
-) -> bool:
-    """Send a client's request to the admins. The admin answers by replying to it.
+    db: Database, settings: Settings, bot: Bot, client_id: int, render: Callable[[str], str],
+    lead_id: int | None = None,
+) -> int | None:
+    """Send a client's request to the admins, with «🙋 Мен жавоб бераман» under it.
 
-    Returns True if at least one admin got it.
+    The admin answers by replying to it. Returns the request's ticket if at least one admin got it.
     """
+    ticket_id = await db.create_ticket(client_id, lead_id)
     delivered = False
-    for chat_id in settings.notification_targets():
-        text = render(await admin_lang(db, settings, chat_id))
+    for chat_id in await admin_targets(db, settings):
+        lang = await admin_lang(db, settings, chat_id)
+        text = render(lang)
+        send = partial(bot.send_message, text=text, reply_markup=take_kb(lang, ticket_id))
         try:
-            sent = await bot.send_message(chat_id, text)
+            target, sent = await deliver(bot, db, settings, chat_id, send)
         except TelegramAPIError as error:
             logger.warning("Cannot send a client request to %s: %s", chat_id, error)
             continue
-        await db.add_support_link(chat_id, sent.message_id, client_id)
+        await db.add_support_link(target, sent.message_id, client_id, ticket_id, header=text)
         delivered = True
-    return delivered
+    return ticket_id if delivered else None
 
 
-async def _open_chat(state: FSMContext) -> None:
+async def _open_chat(state: FSMContext, ticket_id: int) -> None:
     """Whatever the client writes next goes to the same admins, without a second header."""
     await state.set_state(SupportStates.chatting)
-    await state.update_data(header_sent=True)
+    await state.update_data(header_sent=True, ticket_id=ticket_id)
 
 
 def write_admin_kb(lang: str, settings: Settings, draft: str | None = None) -> InlineKeyboardMarkup | None:
@@ -129,8 +140,8 @@ async def send_lead(
     with «✍️ Админга ёзиш» and can keep writing here — the messages go to the admins.
     """
     topic = f"lead:{kind}:{district.casefold()}:{audience}:{note or ''}"
-    delivered = _is_repeat(client.id, topic)
-    if not delivered:
+    ticket_id = _recent_ticket(client.id, topic)
+    if ticket_id is None:
         lead_id = await db.create_lead(client.id, kind, district, audience, note)
 
         def render(admin_language: str) -> str:
@@ -141,13 +152,13 @@ async def send_lead(
                 client=client_line(client.id, client.full_name, client.username, admin_language),
             )
 
-        delivered = await _notify_admins(db, settings, bot, client.id, render)
-        if delivered:
-            _recent_requests[(client.id, topic)] = time.monotonic()
-    if not delivered:  # still saved: the admins see it in «📊 Сўровлар»
+        ticket_id = await _notify_admins(db, settings, bot, client.id, render, lead_id)
+        if ticket_id is not None:
+            _recent_requests[(client.id, topic)] = (time.monotonic(), ticket_id)
+    if ticket_id is None:  # still saved: the admins see it in «📊 Сўровлар»
         await message.answer(t(lang, "support_unavailable"))
         return
-    await _open_chat(state)
+    await _open_chat(state, ticket_id)
     markup = write_admin_kb(lang, settings, lead_draft(lang, kind, district, audience, note))
     text = t(
         lang, "lead_sent",
@@ -174,15 +185,15 @@ async def request_price(
         )
 
     topic = f"price:{prop.id}:{audience}"
-    delivered = _is_repeat(client.id, topic)
-    if not delivered:
-        delivered = await _notify_admins(db, settings, bot, client.id, render)
-        if delivered:
-            _recent_requests[(client.id, topic)] = time.monotonic()
-    if not delivered:
+    ticket_id = _recent_ticket(client.id, topic)
+    if ticket_id is None:
+        ticket_id = await _notify_admins(db, settings, bot, client.id, render)
+        if ticket_id is not None:
+            _recent_requests[(client.id, topic)] = (time.monotonic(), ticket_id)
+    if ticket_id is None:
         await message.answer(t(lang, "support_unavailable"))
         return
-    await _open_chat(state)
+    await _open_chat(state, ticket_id)
     await message.answer(t(lang, "price_request_sent", name=esc(prop.name)), reply_markup=support_kb(lang))
 
 
@@ -190,27 +201,33 @@ async def request_price(
 async def forward_to_admins(
     message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot
 ) -> None:
-    first_message = not (await state.get_data()).get("header_sent")
+    data = await state.get_data()
+    first_message = not data.get("header_sent")
+    client = message.from_user
+    # A new conversation is a new request; later messages belong to the one already open.
+    ticket_id = await db.create_ticket(client.id) if first_message else data.get("ticket_id")
     delivered = False
-    for chat_id in settings.notification_targets():
+    for chat_id in await admin_targets(db, settings):
+        target = chat_id
         try:
             if first_message:
                 header_lang = await admin_lang(db, settings, chat_id)
-                client = client_line(message.from_user.id, message.from_user.full_name,
-                                     message.from_user.username, header_lang)
-                header = await bot.send_message(chat_id, t(header_lang, "support_header", client=client))
-                await db.add_support_link(chat_id, header.message_id, message.from_user.id)
-            forwarded = await message.forward(chat_id)
-            await db.add_support_link(chat_id, forwarded.message_id, message.from_user.id)
+                header = t(header_lang, "support_header",
+                           client=client_line(client.id, client.full_name, client.username, header_lang))
+                send = partial(bot.send_message, text=header, reply_markup=take_kb(header_lang, ticket_id))
+                target, sent = await deliver(bot, db, settings, chat_id, send)
+                await db.add_support_link(target, sent.message_id, client.id, ticket_id, header=header)
+            target, forwarded = await deliver(bot, db, settings, target, message.forward)
+            await db.add_support_link(target, forwarded.message_id, client.id, ticket_id)
             delivered = True
         except TelegramAPIError as error:
-            logger.warning("Cannot forward a client message to %s: %s", chat_id, error)
+            logger.warning("Cannot forward a client message to %s: %s", target, error)
 
     if not delivered:
         await message.answer(t(lang, "support_unavailable"))
         return
     if first_message:
-        await state.update_data(header_sent=True)
+        await state.update_data(header_sent=True, ticket_id=ticket_id)
         await message.answer(t(lang, "support_sent"))
     else:
         try:
@@ -219,17 +236,29 @@ async def forward_to_admins(
             pass
 
 
-async def _support_target(message: Message, db: Database, is_admin: bool = False) -> dict[str, Any] | bool:
-    """Filter: an admin replied to a forwarded client message."""
+async def _support_target(message: Message, db: Database) -> dict[str, Any] | bool:
+    """Filter: a reply to a client's request or message in an admin chat."""
     reply = message.reply_to_message
-    if not is_admin or reply is None:
+    if reply is None:
         return False
-    user_id = await db.get_support_user(message.chat.id, reply.message_id)
-    return {"support_user_id": user_id} if user_id else False
+    link = await db.get_support_link(message.chat.id, reply.message_id)
+    if link is None:
+        return False
+    user_id, ticket_id = link
+    return {"support_user_id": user_id, "ticket_id": ticket_id}
 
 
 @reply_router.message(_support_target)
-async def admin_reply(message: Message, support_user_id: int, db: Database, bot: Bot, lang: str) -> None:
+async def admin_reply(
+    message: Message, support_user_id: int, ticket_id: int | None, db: Database, bot: Bot, settings: Settings,
+    lang: str, is_admin: bool,
+) -> None:
+    if not is_admin:  # a member of the admin group who is not in ADMIN_IDS: say why nothing happens
+        if message.sender_chat is not None:  # written «anonymously» as the group: the bot can't tell who
+            await message.reply(t(lang, "support_anonymous"))
+        else:
+            await message.reply(t(lang, "support_not_admin", id=message.from_user.id))
+        return
     client = await db.get_user(support_user_id)
     client_lang = normalize_lang(client.lang if client else None)
     try:
@@ -244,3 +273,41 @@ async def admin_reply(message: Message, support_user_id: int, db: Database, bot:
         await message.reply(t(lang, "support_reply_failed"))
         return
     await message.reply(t(lang, "support_reply_sent"))
+    # The first answer marks the request «✅ Жавоб берди: <admin>» for every admin.
+    if ticket_id is not None and await db.answer_ticket(ticket_id, message.from_user.id, message.from_user.full_name):
+        await refresh_ticket(bot, db, settings, await db.get_ticket(ticket_id))
+
+
+@reply_router.callback_query(TicketCB.filter())
+async def take_request(
+    cb: CallbackQuery, callback_data: TicketCB, db: Database, bot: Bot, settings: Settings, lang: str, is_admin: bool
+) -> None:
+    """«🙋 Мен жавоб бераман»: the other admins see who is answering the client."""
+    if not is_admin:
+        await cb.answer(t(lang, "not_admin", id=cb.from_user.id), show_alert=True)
+        return
+    ticket = await db.get_ticket(callback_data.id)
+    if ticket is None:
+        await cb.answer(t(lang, "expired"), show_alert=True)
+        return
+    took = await db.take_ticket(ticket.id, cb.from_user.id, cb.from_user.full_name)
+    ticket = await db.get_ticket(ticket.id)
+    if took:
+        await cb.answer(t(lang, "ticket_took"))
+    elif ticket.taken_by == cb.from_user.id and ticket.answered_by is None:
+        await cb.answer()  # pressed twice
+    else:
+        await cb.answer(busy_alert(ticket, lang), show_alert=True)
+    await refresh_ticket(bot, db, settings, ticket)
+
+
+@reply_router.message(F.migrate_to_chat_id)
+async def admin_group_upgraded(message: Message, bot: Bot, db: Database, settings: Settings) -> None:
+    """The old group's last message: Telegram made it a supergroup with a new ID."""
+    await group_moved(bot, db, settings, message.chat.id, message.migrate_to_chat_id)
+
+
+@reply_router.message(F.migrate_from_chat_id)
+async def admin_supergroup_created(message: Message, bot: Bot, db: Database, settings: Settings) -> None:
+    """The new supergroup's first message."""
+    await group_moved(bot, db, settings, message.migrate_from_chat_id, message.chat.id)

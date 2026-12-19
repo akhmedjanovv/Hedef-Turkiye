@@ -62,6 +62,8 @@ from aiogram.types import (
 )
 
 BOT_ID = 42
+# Group admins who write «anonymously» appear as this bot, with the group as sender_chat.
+GROUP_ANONYMOUS_BOT = User(id=1087968824, is_bot=True, first_name="Group", username="GroupAnonymousBot")
 ALLOWED_TAGS = {"b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "a", "code", "pre",
                 "tg-spoiler", "span", "blockquote", "tg-emoji"}
 _BAD_AMP = re.compile(r"&(?!(?:lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);)")
@@ -170,6 +172,7 @@ class MockSession(BaseSession):
         self.requests: list[TelegramMethod] = []
         self.messages: dict[tuple[int, int], ChatMessage] = {}
         self.blocked: set[int] = set()  # chats that "blocked the bot"
+        self.migrated: dict[int, int] = {}  # basic group → the supergroup Telegram turned it into
         self.webhook_url = ""
         self.descriptions: dict[str | None, str] = {}
         self.short_descriptions: dict[str | None, str] = {}
@@ -188,6 +191,10 @@ class MockSession(BaseSession):
         if chat_id in self.blocked:
             from aiogram.exceptions import TelegramForbiddenError
             raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
+        if chat_id in self.migrated:
+            from aiogram.exceptions import TelegramMigrateToChat
+            raise TelegramMigrateToChat(method=method, message="Bad Request: group chat was upgraded to a supergroup chat",
+                                        migrate_to_chat_id=self.migrated[chat_id])
         return self._respond(method)
 
     def _new(self, chat_id: int, **fields: Any) -> Message:
@@ -292,6 +299,7 @@ class Telegram:
     _update_ids: Any = field(default_factory=lambda: itertools.count(1))
     _message_ids: Any = field(default_factory=lambda: itertools.count(1))
     _errors: _ErrorCollector = field(default_factory=_ErrorCollector)
+    names: dict[int, str] = field(default_factory=dict)  # first names; everyone else is «Ali»
 
     def __post_init__(self) -> None:
         logging.getLogger("bot").addHandler(self._errors)
@@ -299,9 +307,8 @@ class Telegram:
     def close(self) -> None:
         logging.getLogger("bot").removeHandler(self._errors)
 
-    @staticmethod
-    def user(user_id: int, first_name: str = "Ali", language_code: str = "uz") -> User:
-        return User(id=user_id, is_bot=False, first_name=first_name, username=f"user{user_id}",
+    def user(self, user_id: int, language_code: str = "uz") -> User:
+        return User(id=user_id, is_bot=False, first_name=self.names.get(user_id, "Ali"), username=f"user{user_id}",
                     language_code=language_code)
 
     async def _feed(self, **update: Any) -> list[TelegramMethod]:
@@ -315,20 +322,27 @@ class Telegram:
             )
         return self.session.requests[start:]
 
-    def _user_message(self, user_id: int, chat_id: int | None = None, **fields: Any) -> Message:
+    def _user_message(self, user_id: int, chat_id: int | None = None, *, anonymous: bool = False,
+                      **fields: Any) -> Message:
         chat_id = chat_id or user_id
         user = self.user(user_id)
         if chat_id > 0:
             chat = Chat(id=chat_id, type="private", first_name=user.first_name)
         else:
             chat = Chat(id=chat_id, type="supergroup", title="Admins")
+        if anonymous:  # a group admin writing «as the group»
+            user, fields["sender_chat"] = GROUP_ANONYMOUS_BOT, chat
         return Message(message_id=next(self._message_ids), date=datetime.now(), chat=chat, from_user=user, **fields)
 
     async def send(self, user_id: int, text: str, *, chat_id: int | None = None,
-                   reply_to: ChatMessage | None = None) -> list[TelegramMethod]:
+                   reply_to: ChatMessage | None = None, anonymous: bool = False) -> list[TelegramMethod]:
         fields: dict[str, Any] = {"text": text}
         if reply_to is not None:
             fields["reply_to_message"] = _bot_message(reply_to.chat_id, reply_to.message_id, reply_to.text, reply_to.photo)
+        return await self._feed(message=self._user_message(user_id, chat_id, anonymous=anonymous, **fields))
+
+    async def service(self, user_id: int, *, chat_id: int, **fields: Any) -> list[TelegramMethod]:
+        """A service message, e.g. ``migrate_to_chat_id`` when a group becomes a supergroup."""
         return await self._feed(message=self._user_message(user_id, chat_id, **fields))
 
     async def send_contact(self, user_id: int, phone: str) -> list[TelegramMethod]:

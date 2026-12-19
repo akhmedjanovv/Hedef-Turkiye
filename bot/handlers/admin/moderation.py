@@ -50,7 +50,7 @@ async def on_moderate(
     cb: CallbackQuery, callback_data: ModCB, db: Database, bot: Bot, lang: str, settings: Settings, is_admin: bool
 ) -> None:
     if not is_admin:
-        await cb.answer(t(lang, "not_admin"), show_alert=True)
+        await cb.answer(t(lang, "not_admin", id=cb.from_user.id), show_alert=True)
         return
     # In the shared admin group, keep texts in the bot's default language.
     view_lang = lang if cb.message.chat.type == ChatType.PRIVATE else settings.default_lang

@@ -8,6 +8,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, ChatMemberUpdated, Message
 
+from bot.config import Settings
 from bot.db import Database
 from bot.i18n import t
 from bot.keyboards import main_menu_kb
@@ -22,9 +23,20 @@ async def stale_button(cb: CallbackQuery, lang: str) -> None:
 
 
 @router.message(Command("id"))
-async def chat_id(message: Message) -> None:
-    """Send /id in the managers' group to learn the value for ADMIN_CHAT_ID."""
-    await message.answer(f"Chat ID: <code>{message.chat.id}</code>")
+async def chat_id(message: Message, db: Database, settings: Settings, lang: str, is_admin: bool) -> None:
+    """Send /id in the managers' group to learn the value for ADMIN_CHAT_ID (and whether it is set).
+
+    In a private chat it is the person's own ID, the value for ADMIN_IDS.
+    """
+    text = f"Chat ID: <code>{message.chat.id}</code>"
+    if message.chat.type != ChatType.PRIVATE:
+        connected = bool(settings.admin_chat_id) and (
+            await db.current_chat_id(settings.admin_chat_id) == message.chat.id
+        )
+        text += "\n\n" + t(lang, "id_group_connected" if connected else "id_group_hint")
+    else:
+        text += "\n\n" + t(lang, "id_admin" if is_admin else "id_user_hint")
+    await message.answer(text)
 
 
 @router.message(F.chat.type == ChatType.PRIVATE)

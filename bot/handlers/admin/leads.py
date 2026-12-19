@@ -2,7 +2,7 @@
 
 The summary counts the requests of a period by district, by who the place is for
 (студент / оила / бошқа) and by kind (ҳостел / квартира). «🕓 Охирги сўровлар» lists
-the requests themselves, newest first, with a link to each client.
+the requests themselves, newest first, with a link to each client and who answered it.
 """
 
 from __future__ import annotations
@@ -15,11 +15,12 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.callbacks import NOOP, AdmCB
 from bot.constants import AUDIENCE_EMOJI, AUDIENCES, KIND_EMOJI, LEAD_PERIODS, LEADS_PAGE_SIZE, PROPERTY_KINDS
-from bot.db import Database, Lead
+from bot.db import Database, Lead, Ticket
 from bot.i18n import t
 from bot.middlewares import IsAdmin
 from bot.services.catalog import district_key, kind_title, normalize_district
 from bot.services.messages import edit_or_send
+from bot.services.tickets import ticket_status
 from bot.utils import days_ago_utc, db_time_local, esc, truncate, user_link
 
 router = Router(name="admin_leads")
@@ -102,7 +103,7 @@ async def on_leads(cb: CallbackQuery, callback_data: AdmCB, db: Database, lang: 
 # ------------------------------------------------------------- recent requests
 
 
-def _lead_entry(lead: Lead, lang: str) -> str:
+def _lead_entry(lead: Lead, lang: str, ticket: Ticket | None = None) -> str:
     when = db_time_local(lead.created_at)
     header = f"<b>{t(lang, 'adm_lead_number', id=lead.id)}</b>" + (f" · {when:%d.%m.%Y %H:%M}" if when else "")
     audience = t(lang, f"aud_{lead.audience}") if lead.audience in AUDIENCES else esc(lead.audience)
@@ -113,7 +114,10 @@ def _lead_entry(lead: Lead, lang: str) -> str:
         client += f" @{esc(lead.username)}"
     kind = kind_title(lead.kind, lang) if lead.kind in PROPERTY_KINDS else esc(lead.kind)
     district = esc(truncate(lead.district, 40) or "—")
-    return f"{header}\n{kind} · 📍 {district}\n{audience}\n🙍 {client}"
+    entry = f"{header}\n{kind} · 📍 {district}\n{audience}\n🙍 {client}"
+    if ticket is not None:  # requests from before the «🙋 Мен жавоб бераман» button have none
+        entry += "\n" + (ticket_status(ticket, lang) or t(lang, "ticket_waiting"))
+    return entry
 
 
 @router.callback_query(AdmCB.filter(F.act == "leads_list"))
@@ -123,9 +127,10 @@ async def on_leads_list(cb: CallbackQuery, callback_data: AdmCB, db: Database, l
     pages = max(1, -(-total // LEADS_PAGE_SIZE))
     page = min(max(callback_data.id, 0), pages - 1)
     leads = await db.list_leads(limit=LEADS_PAGE_SIZE, offset=page * LEADS_PAGE_SIZE)
+    tickets = await db.lead_tickets(lead.id for lead in leads)
     title = t(lang, "adm_recent_leads_title")
     if leads:
-        text = "\n\n".join([title, *(_lead_entry(lead, lang) for lead in leads)])
+        text = "\n\n".join([title, *(_lead_entry(lead, lang, tickets.get(lead.id)) for lead in leads)])
     else:
         text = f"{title}\n\n{t(lang, 'adm_recent_leads_empty')}"
 

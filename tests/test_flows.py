@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 
-from aiogram.methods import CopyMessage, ForwardMessage, SendPhoto, SendVenue, SetMessageReaction
+from aiogram.methods import CopyMessage, EditMessageText, ForwardMessage, SendPhoto, SendVenue, SetMessageReaction
 
 from bot.callbacks import (
     AdmCB,
@@ -21,12 +21,14 @@ from bot.callbacks import (
     PropActCB,
     RoomCB,
     SupportCB,
+    TicketCB,
     TrCB,
 )
 from bot.handlers.admin import broadcast
 from bot.i18n import t
 from bot.services.catalog import district_key
-from tests.conftest import ADMIN, ADMIN_GROUP, CLIENT, CLIENT2
+from bot.services.tickets import short_time
+from tests.conftest import ADMIN, ADMIN2, ADMIN_GROUP, CLIENT, CLIENT2, _telegram, make_settings
 from tests.telegram_mock import Telegram, alerts, reply_keyboard, sent_texts
 
 UZ = "uz_cyrl"
@@ -511,7 +513,7 @@ async def test_admin_group_receives_orders_and_moderates(tg_group, future):
 
     # A group member who is not an admin can't press the buttons.
     requests = await tg.press(CLIENT2, data=ModCB(kind="b", id=booking.id, act="ok"), chat_id=ADMIN_GROUP)
-    assert alerts(requests) == [t(UZ, "not_admin")]
+    assert alerts(requests) == [t(UZ, "not_admin", id=CLIENT2)]
     await tg.press(ADMIN, data=ModCB(kind="b", id=booking.id, act="ok"), chat_id=ADMIN_GROUP)
     assert (await db.get_booking(booking.id)).status == "confirmed"
     assert "Ali" in tg.session.last(ADMIN_GROUP).text and t(UZ, "st_confirmed") in tg.session.last(ADMIN_GROUP).text
@@ -527,7 +529,168 @@ async def test_admin_group_receives_orders_and_moderates(tg_group, future):
     requests = await tg.send(CLIENT2, "hello", chat_id=ADMIN_GROUP)
     assert not requests
     requests = await tg.send(ADMIN, "/id", chat_id=ADMIN_GROUP)
-    assert sent_texts(requests) == [f"Chat ID: <code>{ADMIN_GROUP}</code>"]
+    assert sent_texts(requests) == [f"Chat ID: <code>{ADMIN_GROUP}</code>\n\n" + t(UZ, "id_group_connected")]
+
+
+async def test_admin_group_sees_who_takes_and_who_answers_each_request(tg_team):
+    tg = tg_team
+    db = tg.dp["db"]
+    tg.names.update({ADMIN: "Bek", ADMIN2: "Dilnoza"})
+    await start(tg, CLIENT)
+    requests = await choose_place(tg, CLIENT, "apartment", "Zeytinburnu", "family")
+    [notification] = sent_texts(requests, ADMIN_GROUP)  # only the group, not each admin
+    assert "Янги сўров №1" in notification and not sent_texts(requests, ADMIN)
+    request = tg.session.last(ADMIN_GROUP)
+    assert tg.button_texts(ADMIN_GROUP) == [t(UZ, "ticket_btn_take")]
+
+    # A group member who is not an admin can't take it, and learns the ID to add to ADMIN_IDS.
+    requests = await tg.press(CLIENT2, text=t(UZ, "ticket_btn_take"), chat_id=ADMIN_GROUP)
+    assert alerts(requests) == [t(UZ, "not_admin", id=CLIENT2)]
+    requests = await tg.press(ADMIN, text=t(UZ, "ticket_btn_take"), chat_id=ADMIN_GROUP)
+    assert alerts(requests) == [t(UZ, "ticket_took")]
+    ticket = await db.get_ticket(1)
+    taken = tg.session.messages[(ADMIN_GROUP, request.message_id)]
+    assert taken.text == notification + "\n\n" + t(UZ, "ticket_taken", admin="Bek", time=short_time(ticket.taken_at))
+    assert not taken.buttons()
+    # The other admin pressed the button at the same moment: told who has it. A double tap is quiet.
+    requests = await tg.press_raw(ADMIN2, TicketCB(id=1).pack(), request, chat_id=ADMIN_GROUP)
+    assert alerts(requests) == [t(UZ, "ticket_taken_alert", admin="Bek", time=short_time(ticket.taken_at))]
+    requests = await tg.press_raw(ADMIN, TicketCB(id=1).pack(), request, chat_id=ADMIN_GROUP)
+    assert not alerts(requests)
+    assert (await db.get_ticket(1)).taken_by == ADMIN
+
+    # The client writes more; whoever answers with «Reply» is shown on the request.
+    await tg.send(CLIENT, "Бюджет 600$ гача")
+    forwarded = tg.session.last(ADMIN_GROUP)
+    requests = await tg.send(ADMIN2, "2+1 бор, 650$", chat_id=ADMIN_GROUP, reply_to=forwarded)
+    assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
+    ticket = await db.get_ticket(1)
+    answered = tg.session.messages[(ADMIN_GROUP, request.message_id)].text
+    assert answered == notification + "\n\n" + t(
+        UZ, "ticket_answered", admin="Dilnoza", time=short_time(ticket.answered_at)
+    )
+    # More answers, also to the request itself, keep the first one.
+    requests = await tg.send(ADMIN, "Яна битта вариант бор", chat_id=ADMIN_GROUP, reply_to=request)
+    assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
+    assert not any(isinstance(m, EditMessageText) for m in requests)
+
+    # Replies from people the bot doesn't know as admins don't reach the client, and say why.
+    requests = await tg.send(CLIENT2, "Мен ҳам ёзай", chat_id=ADMIN_GROUP, reply_to=forwarded)
+    assert sent_texts(requests) == [t(UZ, "support_not_admin", id=CLIENT2)]
+    requests = await tg.send(ADMIN, "Аноним жавоб", chat_id=ADMIN_GROUP, reply_to=forwarded, anonymous=True)
+    assert sent_texts(requests) == [t(UZ, "support_anonymous")]
+    assert not any(getattr(m, "chat_id", None) == CLIENT for m in requests)
+
+    # A new request gets its own button; «🕓 Охирги сўровлар» shows who answered what.
+    await tg.send(CLIENT, t(UZ, "btn_main_menu"))
+    await choose_place(tg, CLIENT, "hostel", "Fatih", "student")
+    assert tg.button_texts(ADMIN_GROUP) == [t(UZ, "ticket_btn_take")]
+    await db.create_lead(CLIENT2, "hostel", "Fatih", "family")  # from before the button: no line
+    await start(tg, ADMIN)
+    await tg.send(ADMIN, t(UZ, "btn_admin"))
+    await tg.press(ADMIN, data=AdmCB(act="leads"))
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_recent_leads"))
+    newest, waiting, first = tg.session.last(ADMIN).text.split("\n\n")[1:]
+    assert "№3" in newest and "⏳" not in newest and "✅" not in newest
+    assert "№2" in waiting and waiting.endswith(t(UZ, "ticket_waiting"))
+    assert "№1" in first and first.endswith(t(UZ, "ticket_answered", admin="Dilnoza", time=short_time(ticket.answered_at)))
+
+
+async def test_without_a_group_every_admin_sees_who_took_the_request(seeded_db):
+    tg = await _telegram(seeded_db, make_settings(admin_ids=frozenset({ADMIN, ADMIN2}), booking_enabled=False))
+    try:
+        db = tg.dp["db"]
+        tg.names[ADMIN2] = "Dilnoza"
+        await start(tg, ADMIN)
+        await start(tg, ADMIN2, lang="ru")
+        await start(tg, CLIENT)
+        await tg.send(CLIENT, t(UZ, "btn_contacts"))
+        await tg.press(CLIENT, data=SupportCB(act="start"))
+        await tg.send(CLIENT, "Салом, савол бор")
+        uz_copy = next(m for m in tg.session.chat(ADMIN) if "Мижоздан хабар" in (m.text or ""))
+        ru_copy = next(m for m in tg.session.chat(ADMIN2) if "Сообщение от клиента" in (m.text or ""))
+        assert [b.text for b in uz_copy.buttons()] == [t(UZ, "ticket_btn_take")]
+        assert [b.text for b in ru_copy.buttons()] == [t("ru", "ticket_btn_take")]
+
+        await tg.press(ADMIN2, text=t("ru", "ticket_btn_take"))
+        ticket = await db.get_ticket(1)
+        when = short_time(ticket.taken_at)
+        # Both copies say it, each in its admin's language, and the buttons are gone.
+        assert tg.session.messages[(ADMIN, uz_copy.message_id)].text.endswith(
+            t(UZ, "ticket_taken", admin="Dilnoza", time=when))
+        assert tg.session.messages[(ADMIN2, ru_copy.message_id)].text.endswith(
+            t("ru", "ticket_taken", admin="Dilnoza", time=when))
+        assert not tg.session.messages[(ADMIN, uz_copy.message_id)].buttons()
+
+        # The other admin answers anyway: the request now says who answered, everywhere.
+        await tg.send(CLIENT, "Нонушта борми?")  # the same conversation: no new header or button
+        assert [m.text for m in tg.session.chat(ADMIN) if "Мижоздан хабар" in (m.text or "")] == [
+            tg.session.messages[(ADMIN, uz_copy.message_id)].text
+        ]
+        requests = await tg.send(ADMIN, "Ҳа, бор", reply_to=tg.session.last(ADMIN))
+        assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
+        when = short_time((await db.get_ticket(1)).answered_at)
+        assert tg.session.messages[(ADMIN2, ru_copy.message_id)].text.endswith(
+            t("ru", "ticket_answered", admin="Ali", time=when))
+    finally:
+        tg.close()
+
+
+async def test_admin_group_that_became_a_supergroup_keeps_getting_requests(seeded_db):
+    old_group = -4000123  # basic groups have short IDs; Telegram moves them to -100… supergroups
+    tg = await _telegram(seeded_db, make_settings(admin_chat_id=old_group, booking_enabled=False))
+    try:
+        db = tg.dp["db"]
+        tg.session.migrated[old_group] = ADMIN_GROUP
+        await start(tg, CLIENT)
+        requests = await choose_place(tg, CLIENT, "hostel", "Fatih", "student")
+        note, notification = sent_texts(requests, ADMIN_GROUP)
+        assert note == t(UZ, "adm_group_moved", id=ADMIN_GROUP) and "Янги сўров №1" in notification
+        assert await db.current_chat_id(old_group) == ADMIN_GROUP
+        assert t(UZ, "lead_hint_button") in tg.session.last(CLIENT).text  # the client was not told it failed
+
+        # From now on it goes straight to the new ID, and answers there reach the client.
+        requests = await tg.send(CLIENT, "Қачон бўш жой бўлади?")
+        assert [m.chat_id for m in requests if isinstance(m, ForwardMessage)] == [ADMIN_GROUP]
+        requests = await tg.send(ADMIN, "Эртага", chat_id=ADMIN_GROUP, reply_to=tg.session.last(ADMIN_GROUP))
+        assert any(isinstance(m, CopyMessage) and m.chat_id == CLIENT for m in requests)
+        # Its button is gone; pressed on an old screen it says who answered.
+        request = next(m for m in tg.session.chat(ADMIN_GROUP) if "Янги сўров" in (m.text or ""))
+        assert not request.buttons()
+        requests = await tg.press_raw(ADMIN, TicketCB(id=1).pack(), request, chat_id=ADMIN_GROUP)
+        assert alerts(requests) == [t(UZ, "ticket_answered_alert", admin="Ali",
+                                      time=short_time((await db.get_ticket(1)).answered_at))]
+        requests = await tg.send(ADMIN, "/id", chat_id=ADMIN_GROUP)
+        assert sent_texts(requests) == [f"Chat ID: <code>{ADMIN_GROUP}</code>\n\n" + t(UZ, "id_group_connected")]
+    finally:
+        tg.close()
+
+
+async def test_bot_follows_the_admin_group_when_telegram_announces_the_move(seeded_db):
+    old_group = -4000123
+    tg = await _telegram(seeded_db, make_settings(admin_chat_id=old_group))
+    try:
+        db = tg.dp["db"]
+        requests = await tg.service(ADMIN, chat_id=old_group, migrate_to_chat_id=ADMIN_GROUP)
+        assert sent_texts(requests) == [t(UZ, "adm_group_moved", id=ADMIN_GROUP)]
+        requests = await tg.service(ADMIN, chat_id=ADMIN_GROUP, migrate_from_chat_id=old_group)
+        assert not requests  # already known
+        assert await db.current_chat_id(old_group) == ADMIN_GROUP
+        # Other groups the bot is in are none of its business.
+        requests = await tg.service(ADMIN, chat_id=-555, migrate_to_chat_id=-100555)
+        assert not requests and await db.current_chat_id(-555) == -555
+    finally:
+        tg.close()
+
+
+async def test_id_command_helps_to_set_up_the_group_and_the_admins(tg):
+    await start(tg, ADMIN)
+    requests = await tg.send(ADMIN, "/id", chat_id=ADMIN_GROUP)  # ADMIN_CHAT_ID is not set yet
+    assert sent_texts(requests) == [f"Chat ID: <code>{ADMIN_GROUP}</code>\n\n" + t(UZ, "id_group_hint")]
+    requests = await tg.send(ADMIN, "/id")
+    assert sent_texts(requests) == [f"Chat ID: <code>{ADMIN}</code>\n\n" + t(UZ, "id_admin")]
+    requests = await tg.send(CLIENT, "/id")
+    assert sent_texts(requests) == [f"Chat ID: <code>{CLIENT}</code>\n\n" + t(UZ, "id_user_hint")]
 
 
 # --------------------------------------------------------------------- admin

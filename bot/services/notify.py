@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from functools import partial
+from typing import TypeVar
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramMigrateToChat
 from aiogram.types import InlineKeyboardMarkup
 
 from bot.config import Settings
@@ -18,6 +20,7 @@ from bot.services.render import Order, admin_order_text, order_details
 logger = logging.getLogger(__name__)
 
 AdminRender = Callable[[str], tuple[str, InlineKeyboardMarkup | None]]
+T = TypeVar("T")
 
 
 async def admin_lang(db: Database, settings: Settings, chat_id: int) -> str:
@@ -29,17 +32,48 @@ async def admin_lang(db: Database, settings: Settings, chat_id: int) -> str:
     return settings.default_lang
 
 
+async def admin_targets(db: Database, settings: Settings) -> list[int]:
+    """The admin group (by its current ID) or, without one, every admin's private chat."""
+    return [await db.current_chat_id(chat_id) for chat_id in settings.notification_targets()]
+
+
+async def group_moved(bot: Bot, db: Database, settings: Settings, old_id: int, new_id: int) -> None:
+    """Telegram turned the admin group into a supergroup with a new ID: keep sending there."""
+    if old_id != settings.admin_chat_id or not await db.save_chat_move(old_id, new_id):
+        return
+    logger.warning("The admin group %s is now the supergroup %s: set ADMIN_CHAT_ID=%s", old_id, new_id, new_id)
+    try:
+        await bot.send_message(new_id, t(settings.default_lang, "adm_group_moved", id=new_id))
+    except TelegramAPIError as error:
+        logger.warning("Cannot write to the new admin group %s: %s", new_id, error)
+
+
+async def deliver(
+    bot: Bot, db: Database, settings: Settings, chat_id: int, send: Callable[[int], Awaitable[T]]
+) -> tuple[int, T]:
+    """``send(chat_id)``; if the group has become a supergroup, again to its new ID.
+
+    Returns the chat it went to and what ``send`` returned.
+    """
+    try:
+        return chat_id, await send(chat_id)
+    except TelegramMigrateToChat as error:
+        await group_moved(bot, db, settings, chat_id, error.migrate_to_chat_id)
+        return error.migrate_to_chat_id, await send(error.migrate_to_chat_id)
+
+
 async def send_to_admins(bot: Bot, db: Database, settings: Settings, render: AdminRender) -> int:
+    targets = await admin_targets(db, settings)
+    if not targets:
+        logger.warning("ADMIN_IDS / ADMIN_CHAT_ID are not set — nobody receives new orders!")
     sent = 0
-    for chat_id in settings.notification_targets():
+    for chat_id in targets:
         text, markup = render(await admin_lang(db, settings, chat_id))
         try:
-            await bot.send_message(chat_id, text, reply_markup=markup)
+            await deliver(bot, db, settings, chat_id, partial(bot.send_message, text=text, reply_markup=markup))
             sent += 1
         except TelegramAPIError as error:
             logger.warning("Cannot notify admin chat %s: %s", chat_id, error)
-    if not settings.notification_targets():
-        logger.warning("ADMIN_IDS / ADMIN_CHAT_ID are not set — nobody receives new orders!")
     return sent
 
 

@@ -428,10 +428,12 @@ async def test_database_from_an_older_version_is_brought_up_to_date(tmp_path):
     path = tmp_path / "old.db"
     old_schema = SCHEMA.split("CREATE TABLE IF NOT EXISTS leads")[0]
     old_schema = old_schema.replace("    audience     TEXT NOT NULL DEFAULT 'student,family,other',\n", "")
-    assert "audience" not in old_schema
+    old_schema = re.sub(r"    (ticket_id|header) .*\n", "", old_schema)
+    assert "audience" not in old_schema and "ticket_id" not in old_schema
     with sqlite3.connect(path) as conn:
         conn.executescript(old_schema)
         conn.execute("INSERT INTO properties (kind, name) VALUES ('house', 'Old house')")
+        conn.execute("INSERT INTO support_links (chat_id, message_id, user_id) VALUES (?, 5, ?)", (ADMIN, CLIENT))
     db = Database(path)
     await db.connect()
     try:
@@ -439,5 +441,11 @@ async def test_database_from_an_older_version_is_brought_up_to_date(tmp_path):
         assert prop.kind == "apartment" and prop.audience == {"student", "family", "other"}
         await db.create_lead(CLIENT, "hostel", "Fatih", "student")  # the requests table was added
         assert await db.count_leads() == 1
+        # Client messages from before keep working; new ones know their request.
+        assert await db.get_support_link(ADMIN, 5) == (CLIENT, None)
+        ticket_id = await db.create_ticket(CLIENT)
+        await db.add_support_link(ADMIN, 6, CLIENT, ticket_id, header="📩 <b>Мижоздан хабар</b>")
+        assert await db.get_support_link(ADMIN, 6) == (CLIENT, ticket_id)
+        assert await db.ticket_headers(ticket_id) == [(ADMIN, 6, "📩 <b>Мижоздан хабар</b>")]
     finally:
         await db.close()

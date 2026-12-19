@@ -32,7 +32,10 @@ STRINGS: dict[str, str] = {
         "📞 <b>Contacts</b> — talk to a manager\n\n"
         "Commands: /start — main menu, /orders — my orders, /lang — language, /cancel — cancel"
     ),
-    "not_admin": "⛔ This action is available to administrators only.",
+    "not_admin": (
+        "⛔ This button is for the bot's admins only.\n\n"
+        "Your ID: {id} — send it to the bot owner to become an admin (ADMIN_IDS)."
+    ),
     # ------------------------------------------------------------ reply buttons
     "btn_stays": "🏨 Stays",
     "btn_transfer": "🚖 Transfer",
@@ -386,6 +389,35 @@ STRINGS: dict[str, str] = {
     "support_unavailable": (
         "⚠️ The message could not be sent right now. Please contact us using the details in «📞 Contacts»."
     ),
+    "support_not_admin": (
+        "⚠️ The reply was not sent to the client: you are not in the bot's admin list.\n"
+        "Your ID: <code>{id}</code> — the bot owner needs to add it to ADMIN_IDS."
+    ),
+    "support_anonymous": (
+        "⚠️ The reply was not sent to the client: you post anonymously in this group, so the bot can't tell "
+        "who you are. Turn off «Remain anonymous» in your admin rights in the group."
+    ),
+    # ------------------------------------------ admin: who answers a request
+    "ticket_btn_take": "🙋 I'll answer",
+    "ticket_taken": "🙋 <b>{admin}</b> is answering · {time}",
+    "ticket_answered": "✅ <b>{admin}</b> answered · {time}",
+    "ticket_waiting": "⏳ No one has answered yet",
+    "ticket_took": "🙋 It's yours — please answer the client",
+    "ticket_taken_alert": "{admin} is already answering this request ({time}).",
+    "ticket_answered_alert": "{admin} has already answered this request ({time}).",
+    # ----------------------------------------------------- admin group setup
+    "adm_group_moved": (
+        "ℹ️ Telegram turned this group into a supergroup and its ID changed: <code>{id}</code>\n\n"
+        "The bot remembered it — orders and requests keep coming here. "
+        "Please also set ADMIN_CHAT_ID in Railway to this number."
+    ),
+    "id_group_connected": "✅ This group is connected: orders and requests come here.",
+    "id_group_hint": (
+        "To get orders and requests in this group, put this number into ADMIN_CHAT_ID in Railway "
+        "and restart the bot (Redeploy)."
+    ),
+    "id_admin": "✅ You are an admin of the bot.",
+    "id_user_hint": "This is your Telegram ID. To make you an admin, the bot owner adds this number to ADMIN_IDS.",
     # -------------------------------------------------------------- admin panel
     "adm_title": "⚙️ <b>Admin panel</b>\n\nChoose a section:",
     "adm_btn_stats": "📈 Statistics",
