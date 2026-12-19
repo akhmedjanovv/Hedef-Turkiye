@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 from aiogram.methods import CopyMessage, EditMessageText, ForwardMessage, SendPhoto, SendVenue, SetMessageReaction
 
@@ -28,6 +28,7 @@ from bot.handlers.admin import broadcast
 from bot.i18n import t
 from bot.services.catalog import district_key
 from bot.services.tickets import short_time
+from bot.utils import today
 from tests.conftest import ADMIN, ADMIN2, ADMIN_GROUP, CLIENT, CLIENT2, _telegram, make_settings
 from tests.telegram_mock import Telegram, alerts, reply_keyboard, sent_texts
 
@@ -121,10 +122,16 @@ async def test_admin_sees_admin_button_and_can_switch_language(tg):
 FATIH = district_key("Fatih")
 
 
-async def choose_place(tg: Telegram, user_id: int, kind: str, district: str, audience: str, note: str = "2 нафар ишчи"):
+def shows_calendar(tg: Telegram, chat_id: int) -> bool:
+    return any((data or "").startswith("cal:day") for data in last_buttons(tg, chat_id))
+
+
+async def choose_place(tg: Telegram, user_id: int, kind: str, district: str, audience: str, note: str = "2 нафар ишчи",
+                       dates: tuple[date, date] | None = None):
     """🏨 → kind → district → who is it for (for «✍️ Бошқа» the client also writes ``note``).
 
-    With booking off this sends the request to the admins; with booking on the cards open.
+    With booking off this sends the request to the admins (a hostel request first asks for the days:
+    ``dates``, tomorrow → in 3 days by default); with booking on the cards open.
     """
     await tg.send(user_id, t(UZ, "btn_stays"))
     await tg.press(user_id, data=KindCB(kind=kind))
@@ -132,6 +139,10 @@ async def choose_place(tg: Telegram, user_id: int, kind: str, district: str, aud
     requests = await tg.press(user_id, data=AudienceCB(kind=kind, d=district_key(district), a=audience))
     if audience == "other":
         requests = await tg.send(user_id, note)
+    if shows_calendar(tg, user_id):
+        check_in, check_out = dates or (today() + timedelta(days=1), today() + timedelta(days=3))
+        await pick_date(tg, user_id, check_in)
+        requests = await pick_date(tg, user_id, check_out)
     return requests
 
 

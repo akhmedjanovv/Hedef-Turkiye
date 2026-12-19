@@ -20,6 +20,7 @@ from bot.i18n import t
 from bot.middlewares import IsAdmin
 from bot.services.catalog import district_key, kind_title, normalize_district
 from bot.services.messages import edit_or_send
+from bot.services.render import stay_dates
 from bot.services.tickets import ticket_status
 from bot.utils import days_ago_utc, db_time_local, esc, truncate, user_link
 
@@ -114,7 +115,8 @@ def _lead_entry(lead: Lead, lang: str, ticket: Ticket | None = None) -> str:
         client += f" @{esc(lead.username)}"
     kind = kind_title(lead.kind, lang) if lead.kind in PROPERTY_KINDS else esc(lead.kind)
     district = esc(truncate(lead.district, 40) or "—")
-    entry = f"{header}\n{kind} · 📍 {district}\n{audience}\n🙍 {client}"
+    dates = stay_dates(lead.check_in, lead.check_out, lang)  # hostel requests
+    entry = f"{header}\n{kind} · 📍 {district}\n{audience}\n" + (f"{dates}\n" if dates else "") + f"🙍 {client}"
     if ticket is not None:  # requests from before the «🙋 Мен жавоб бераман» button have none
         entry += "\n" + (ticket_status(ticket, lang) or t(lang, "ticket_waiting"))
     return entry

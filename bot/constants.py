@@ -69,6 +69,8 @@ ACTIVE_STATUSES = ("pending", "confirmed")
 # Limits
 BOOKING_HORIZON_DAYS = 365
 MAX_NIGHTS = 90
+# A hostel request (booking off) may ask for a longer stay, e.g. a student for a semester.
+REQUEST_MAX_NIGHTS = 365
 MAX_GUESTS = 20
 MAX_PHOTOS = 10
 MAX_DESCRIPTION = 900

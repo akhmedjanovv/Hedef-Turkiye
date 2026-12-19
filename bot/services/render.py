@@ -29,6 +29,14 @@ def display_status(order: Order) -> str:
     return order.status
 
 
+def stay_dates(check_in: date | None, check_out: date | None, lang: str) -> str:
+    """'📅 20.12.2026 (шн) — 25.12.2026 (пш) · 5 кеча' for a hostel request, or '' without dates."""
+    if not (check_in and check_out):
+        return ""
+    nights = plural(lang, (check_out - check_in).days, "pl_nights")
+    return t(lang, "lead_dates", check_in=fmt_date(check_in, lang), check_out=fmt_date(check_out, lang), nights=nights)
+
+
 def status_label(order: Order, lang: str) -> str:
     return t(lang, f"st_{display_status(order)}")
 

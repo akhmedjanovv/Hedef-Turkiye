@@ -129,7 +129,9 @@ CREATE TABLE IF NOT EXISTS leads (
     district    TEXT NOT NULL DEFAULT '',
     audience    TEXT NOT NULL,
     note        TEXT,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    check_in    TEXT,  -- hostels: the days the client asked for (ISO dates)
+    check_out   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
 
@@ -401,7 +403,7 @@ class Ticket:
 
 @dataclass
 class Lead:
-    """A client's request from the 🏨 section: kind, district, who it is for."""
+    """A client's request from the 🏨 section: kind, district, who it is for (and for hostels, the days)."""
 
     id: int
     user_id: int
@@ -412,6 +414,8 @@ class Lead:
     created_at: str  # UTC, 'YYYY-MM-DD HH:MM:SS'
     full_name: str = ""
     username: str | None = None
+    check_in: date | None = None
+    check_out: date | None = None
 
     @classmethod
     def from_row(cls, row: aiosqlite.Row) -> Lead:
@@ -425,6 +429,8 @@ class Lead:
             created_at=row["created_at"],
             full_name=row["full_name"] or "",
             username=row["username"],
+            check_in=date.fromisoformat(row["check_in"]) if row["check_in"] else None,
+            check_out=date.fromisoformat(row["check_out"]) if row["check_out"] else None,
         )
 
 
@@ -504,6 +510,11 @@ class Database:
             if column not in link_columns:
                 await self._write(f"ALTER TABLE support_links ADD COLUMN {column} {definition}")
         await self._write("CREATE INDEX IF NOT EXISTS idx_support_ticket ON support_links(ticket_id)")
+        # Hostel requests carry the check-in and check-out days.
+        lead_columns = {row["name"] for row in await self._all("PRAGMA table_info(leads)")}
+        for column in ("check_in", "check_out"):
+            if column not in lead_columns:
+                await self._write(f"ALTER TABLE leads ADD COLUMN {column} TEXT")
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -931,11 +942,14 @@ class Database:
     # ---------------------------------------------------------------- leads
 
     async def create_lead(
-        self, user_id: int, kind: str, district: str, audience: str, note: str | None = None
+        self, user_id: int, kind: str, district: str, audience: str, note: str | None = None,
+        check_in: date | None = None, check_out: date | None = None,
     ) -> int:
         lead_id, _ = await self._write(
-            "INSERT INTO leads (user_id, kind, district, audience, note) VALUES (?, ?, ?, ?, ?)",
-            (user_id, kind, district, audience, note),
+            "INSERT INTO leads (user_id, kind, district, audience, note, check_in, check_out) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (user_id, kind, district, audience, note,
+             check_in.isoformat() if check_in else None, check_out.isoformat() if check_out else None),
         )
         return lead_id
 

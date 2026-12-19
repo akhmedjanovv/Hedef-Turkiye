@@ -1,9 +1,9 @@
 """🏨 Accommodation: hostel or apartment → district → who is it for → request to the admin.
 
-As soon as the client says who the place is for, the request («Квартира · Fatih · Оила»)
-goes to the admins and is saved for «📊 Сўровлар»; the admin talks to the client about the
-rest. With BOOKING_ENABLED=1 the client sees property cards instead and books in the bot
-(room type → dates → guests → contact details).
+As soon as the client says who the place is for (for a hostel, also from which day to which
+day), the request («Ҳостел · Fatih · Студент · 20.12 — 25.12») goes to the admins and is saved
+for «📊 Сўровлар»; the admin talks to the client about the rest. With BOOKING_ENABLED=1 the
+client sees property cards instead and books in the bot (room type → dates → guests → contact details).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Any
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Message
 from aiogram.types import User as TgUser
@@ -44,6 +45,7 @@ from bot.constants import (
     MAX_NIGHTS,
     MAX_OTHER_TEXT,
     PROPERTY_KINDS,
+    REQUEST_MAX_NIGHTS,
 )
 from bot.datepicker import calendar_kb, picked_date
 from bot.db import Database, Property, Room, User
@@ -266,9 +268,117 @@ async def _choose(
     if group is None:  # the district was removed meanwhile
         await show_districts(message, db, lang, settings, kind, edit=edit)
         return
+    if kind == "hostel":  # first from which day to which day, then the request goes out
+        await state.update_data(
+            req_kind=kind, req_district=key, req_district_name=group.name, req_audience=audience, req_note=note
+        )
+        await _ask_request_check_in(message, state, lang, edit=edit)
+        return
     await support.send_lead(
         message, state, lang, db, settings, bot, client, kind, group.name, audience, note, edit=edit
     )
+
+
+# --------------------------- hostel request (booking off): from which day to which day
+
+
+def _request_summary(lang: str, data: dict[str, Any], *extra: str) -> str:
+    """«🛏 Ҳостел · 📍 Fatih», who it is for and the check-in day once chosen, then any extra paragraphs."""
+    district = data.get("req_district_name") or t(lang, "district_other")
+    head = f"<b>{kind_title(data['req_kind'], lang)} · 📍 {esc(district)}</b>\n"
+    head += support.audience_line(data.get("req_audience"), lang, data.get("req_note"))
+    parts = [head.rstrip()]
+    if data.get("check_in"):
+        parts.append(t(lang, "line_check_in", date=fmt_date(date.fromisoformat(data["check_in"]), lang)))
+    parts.extend(extra)
+    return "\n\n".join(parts)
+
+
+def _request_check_out_bounds(check_in: date) -> tuple[date, date]:
+    return check_in + timedelta(days=1), check_in + timedelta(days=REQUEST_MAX_NIGHTS)
+
+
+async def _ask_request_check_in(message: Message, state: FSMContext, lang: str, *, edit: bool = True) -> None:
+    await state.set_state(StayStates.request_check_in)
+    await state.update_data(check_in=None)
+    data = await state.get_data()
+    first, last = _check_in_bounds()
+    markup = calendar_kb(lang, first.year, first.month, min_date=first, max_date=last)
+    await _send(message, _request_summary(lang, data, t(lang, "ask_check_in")), markup, edit=edit)
+
+
+async def _ask_request_check_out(message: Message, state: FSMContext, lang: str) -> None:
+    await state.set_state(StayStates.request_check_out)
+    data = await state.get_data()
+    check_in = date.fromisoformat(data["check_in"])
+    first, last = _request_check_out_bounds(check_in)
+    markup = calendar_kb(lang, first.year, first.month, min_date=first, max_date=last, marked=check_in)
+    await edit_or_send(message, _request_summary(lang, data, t(lang, "ask_check_out")), markup)
+
+
+@router.callback_query(StayStates.request_check_in, CalCB.filter(F.act == "day"))
+async def request_check_in_day(cb: CallbackQuery, callback_data: CalCB, state: FSMContext, lang: str) -> None:
+    first, last = _check_in_bounds()
+    picked = picked_date(callback_data.y, callback_data.m, callback_data.d)
+    if picked is None or not first <= picked <= last:
+        await cb.answer(t(lang, "date_unavailable"), show_alert=True)
+        return
+    await cb.answer()
+    await state.update_data(check_in=picked.isoformat())
+    await _ask_request_check_out(cb.message, state, lang)
+
+
+@router.callback_query(StayStates.request_check_out, CalCB.filter(F.act == "nav"))
+async def request_check_out_nav(cb: CallbackQuery, callback_data: CalCB, state: FSMContext, lang: str) -> None:
+    check_in = date.fromisoformat((await state.get_data())["check_in"])
+    first, last = _request_check_out_bounds(check_in)
+    await cb.answer()
+    await edit_markup(cb.message, calendar_kb(
+        lang, callback_data.y, callback_data.m, min_date=first, max_date=last, marked=check_in
+    ))
+
+
+@router.callback_query(StayStates.request_check_out, CalCB.filter(F.act == "day"))
+async def request_check_out_day(
+    cb: CallbackQuery, callback_data: CalCB, state: FSMContext, db: Database, lang: str, settings: Settings,
+    bot: Bot,
+) -> None:
+    """The last step: the request with both days goes to the admins."""
+    data = await state.get_data()
+    check_in = date.fromisoformat(data["check_in"])
+    first, last = _request_check_out_bounds(check_in)
+    picked = picked_date(callback_data.y, callback_data.m, callback_data.d)
+    if picked is None or not first <= picked <= last:
+        await cb.answer(t(lang, "date_unavailable"), show_alert=True)
+        return
+    await cb.answer()
+    kind = data["req_kind"]
+    group = await _find_district(db, settings, kind, data["req_district"])
+    if group is None:  # the district was removed meanwhile
+        await state.clear()
+        await show_districts(cb.message, db, lang, settings, kind)
+        return
+    await support.send_lead(
+        cb.message, state, lang, db, settings, bot, cb.from_user, kind, group.name, data["req_audience"],
+        data.get("req_note"), check_in=check_in, check_out=picked, edit=True,
+    )
+
+
+@router.callback_query(StayStates.request_check_in, FlowCB.filter(F.act == "back"))
+async def back_from_request_check_in(
+    cb: CallbackQuery, state: FSMContext, db: Database, lang: str, settings: Settings
+) -> None:
+    """Back to «who is it for»."""
+    data = await state.get_data()
+    await state.set_state(None)
+    await cb.answer()
+    await show_audiences(cb.message, db, lang, settings, data.get("req_kind", "hostel"), data.get("req_district", ""))
+
+
+@router.callback_query(StayStates.request_check_out, FlowCB.filter(F.act == "back"))
+async def back_from_request_check_out(cb: CallbackQuery, state: FSMContext, lang: str) -> None:
+    await cb.answer()
+    await _ask_request_check_in(cb.message, state, lang)
 
 
 @router.callback_query(AudienceCB.filter())
@@ -539,7 +649,7 @@ async def _ask_check_out(message: Message, state: FSMContext, lang: str) -> None
     await edit_or_send(message, _summary(lang, data, t(lang, "ask_check_out")), markup)
 
 
-@router.callback_query(StayStates.check_in, CalCB.filter(F.act == "nav"))
+@router.callback_query(StateFilter(StayStates.check_in, StayStates.request_check_in), CalCB.filter(F.act == "nav"))
 async def check_in_nav(cb: CallbackQuery, callback_data: CalCB, lang: str) -> None:
     first, last = _check_in_bounds()
     await cb.answer()

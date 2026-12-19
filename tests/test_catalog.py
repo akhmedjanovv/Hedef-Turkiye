@@ -7,21 +7,36 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from aiogram.methods import CopyMessage, EditMessageText, ForwardMessage, SendMessage
 from aiogram.types import InlineKeyboardMarkup
 
-from bot.callbacks import AdmCB, AudienceCB, DistrictCB, KindCB, PlaceReqCB, PriceCB, PropActCB, RoomCB, SupportCB
+from bot.callbacks import (
+    AdmCB,
+    AudienceCB,
+    CalCB,
+    DistrictCB,
+    FlowCB,
+    KindCB,
+    PlaceReqCB,
+    PriceCB,
+    PropActCB,
+    RoomCB,
+    SupportCB,
+)
 from bot.config import _districts
 from bot.constants import DEFAULT_DISTRICTS
 from bot.db import SCHEMA, Database
 from bot.handlers import support
 from bot.i18n import t
 from bot.services.catalog import district_key, districts
+from bot.services.render import stay_dates
+from bot.utils import fmt_date, today
 from tests.conftest import ADMIN, CLIENT, CLIENT2, _telegram, make_settings
 from tests.telegram_mock import alerts, reply_keyboard, sent_texts
-from tests.test_flows import choose_place, start
+from tests.test_flows import choose_place, pick_date, shows_calendar, start
 
 UZ = "uz_cyrl"
 FATIH, ZEYTINBURNU, BAYRAMPASA = (district_key(name) for name in ("Fatih", "Zeytinburnu", "Bayrampaşa"))
@@ -82,7 +97,7 @@ async def test_kind_district_and_who_send_the_request_to_the_admin(tg_catalog):
     confirmation = tg.session.last(CLIENT)
     assert confirmation.text == t(
         UZ, "lead_sent", kind="🏢 Квартира (6–12 ой)", district="Zeytinburnu", audience="👨‍👩‍👧 Оила\n",
-        hint=t(UZ, "lead_hint_button"),
+        dates="", hint=t(UZ, "lead_hint_button"),
     )
     assert confirmation.buttons()[0].text == t(UZ, "btn_write_admin")
     # It opens the admin's own chat with the client's message already typed in.
@@ -121,18 +136,103 @@ async def test_other_asks_the_client_to_write_and_the_text_goes_to_the_admin(tg_
     assert sent_texts(requests) == [t("ru", "bad_other_text")]
 
     requests = await tg.send(CLIENT, "2 нафар  ишчи, 3 ойга")
-    saved, confirmation = sent_texts(requests, CLIENT)
+    saved, calendar = sent_texts(requests, CLIENT)
     assert saved == t("ru", "other_text_saved", text="2 нафар ишчи, 3 ойга")
     assert t("ru", "btn_stays") in reply_keyboard(requests)  # the main menu is back
-    assert "🛏 Хостел · 📍 Fatih\n✍️ Другое: «2 нафар ишчи, 3 ойга»" in confirmation
+    # A hostel also needs the days; nothing reaches the admin before that.
+    assert calendar.startswith("<b>🛏 Хостел · 📍 Fatih</b>\n✍️ Другое: «2 нафар ишчи, 3 ойга»\n\n")
+    assert t("ru", "ask_check_in") in calendar and shows_calendar(tg, CLIENT)
+    assert not sent_texts(requests, ADMIN)
+
+    check_in, check_out = today() + timedelta(days=2), today() + timedelta(days=92)  # «3 ойга»
+    await pick_date(tg, CLIENT, check_in)
+    requests = await pick_date(tg, CLIENT, check_out)
+    dates = stay_dates(check_in, check_out, "ru")
+    assert dates.endswith(" · 90 ночей")
+    assert f"🛏 Хостел · 📍 Fatih\n✍️ Другое: «2 нафар ишчи, 3 ойга»\n{dates}\n" in tg.session.last(CLIENT).text
     assert t("ru", "btn_write_admin") in tg.button_texts(CLIENT)
     assert write_admin_link(tg.session.last(CLIENT))[1] == (
-        "Здравствуйте! Пишу по запросу из бота: Хостел, район Fatih, для кого: 2 нафар ишчи, 3 ойга."
+        "Здравствуйте! Пишу по запросу из бота: Хостел, район Fatih, для кого: 2 нафар ишчи, 3 ойга, "
+        f"с {check_in:%d.%m.%Y} по {check_out:%d.%m.%Y}."
     )
     [request] = sent_texts(requests, ADMIN)  # the admin reads it in their own language
-    assert "🛏 Ҳостел · 📍 Fatih\n✍️ Бошқа: «2 нафар ишчи, 3 ойга»" in request
+    admin_dates = stay_dates(check_in, check_out, UZ)
+    assert f"🛏 Ҳостел · 📍 Fatih\n✍️ Бошқа: «2 нафар ишчи, 3 ойга»\n{admin_dates}\n" in request
     [lead] = await db.list_leads(limit=10)
-    assert (lead.audience, lead.note) == ("other", "2 нафар ишчи, 3 ойга")
+    assert (lead.audience, lead.note, lead.check_in, lead.check_out) == (
+        "other", "2 нафар ишчи, 3 ойга", check_in, check_out
+    )
+
+
+async def test_hostel_request_asks_from_which_day_to_which_day(tg_catalog):
+    tg = tg_catalog
+    db = tg.dp["db"]
+    await start(tg, ADMIN)
+    await start(tg, CLIENT)
+    await tg.send(CLIENT, t(UZ, "btn_stays"))
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
+    requests = await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="student"))
+    # District → who it is for → the check-in day; the admin hears nothing yet.
+    assert not sent_texts(requests, ADMIN)
+    question = tg.session.last(CLIENT).text
+    assert question == f"<b>🛏 Ҳостел · 📍 Fatih</b>\n🎓 Студент\n\n{t(UZ, 'ask_check_in')}"
+    assert any(isinstance(m, EditMessageText) for m in requests)  # the question turns into the calendar
+    yesterday = today() - timedelta(days=1)
+    requests = await tg.press_raw(
+        CLIENT, CalCB(act="day", y=yesterday.year, m=yesterday.month, d=yesterday.day).pack(), tg.session.last(CLIENT)
+    )
+    assert alerts(requests) == [t(UZ, "date_unavailable")]
+    # «⬅️ Орқага» goes back to «who is it for».
+    await tg.press(CLIENT, data=FlowCB(act="back"))
+    assert t(UZ, "stays_choose_audience") in tg.session.last(CLIENT).text
+    await tg.press(CLIENT, data=AudienceCB(kind="hostel", d=FATIH, a="student"))
+
+    check_in, check_out = today() + timedelta(days=40), today() + timedelta(days=47)  # a later month: ▶️
+    requests = await pick_date(tg, CLIENT, check_in)
+    assert not sent_texts(requests, ADMIN)
+    question = tg.session.last(CLIENT).text
+    assert t(UZ, "line_check_in", date=fmt_date(check_in, UZ)) in question and t(UZ, "ask_check_out") in question
+    # Check-out can't be the check-in day or before it.
+    for day in (check_in, check_in - timedelta(days=1)):
+        requests = await tg.press_raw(
+            CLIENT, CalCB(act="day", y=day.year, m=day.month, d=day.day).pack(), tg.session.last(CLIENT)
+        )
+        assert alerts(requests) == [t(UZ, "date_unavailable")]
+    # Back to the check-in day, then the days again.
+    await tg.press(CLIENT, data=FlowCB(act="back"))
+    question = tg.session.last(CLIENT).text
+    assert t(UZ, "ask_check_in") in question and "✅" not in question
+    await pick_date(tg, CLIENT, check_in)
+    requests = await pick_date(tg, CLIENT, check_out)
+
+    dates = stay_dates(check_in, check_out, UZ)
+    assert dates == f"📅 <b>{fmt_date(check_in, UZ)}</b> — <b>{fmt_date(check_out, UZ)}</b> · 7 кеча"
+    [notification] = sent_texts(requests, ADMIN)
+    assert f"🛏 Ҳостел · 📍 Fatih\n🎓 Студент\n{dates}\n" in notification
+    confirmation = tg.session.last(CLIENT)
+    assert f"🛏 Ҳостел · 📍 Fatih\n🎓 Студент\n{dates}\n" in confirmation.text
+    assert write_admin_link(confirmation)[1] == (
+        "Ассалому алайкум! Ботда сўров қолдирдим: Ҳостел, Fatih тумани, ким учун: Студент, "
+        f"{check_in:%d.%m.%Y} дан {check_out:%d.%m.%Y} гача."
+    )
+    [lead] = await db.list_leads(limit=10)
+    assert (lead.kind, lead.audience, lead.check_in, lead.check_out) == ("hostel", "student", check_in, check_out)
+    # What the client writes next still reaches the admin.
+    requests = await tg.send(CLIENT, "Ассалому алайкум")
+    assert any(isinstance(m, ForwardMessage) and m.chat_id == ADMIN for m in requests)
+
+    # «🕓 Охирги сўровлар» shows the days too.
+    await tg.send(ADMIN, t(UZ, "btn_admin"))
+    await tg.press(ADMIN, data=AdmCB(act="leads"))
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_recent_leads"))
+    assert f"🎓 Студент\n{dates}\n🙍 " in tg.session.last(ADMIN).text
+
+    # An apartment request still goes out right away, without days.
+    requests = await choose_place(tg, CLIENT, "apartment", "Fatih", "family")
+    [notification] = sent_texts(requests, ADMIN)
+    assert "Янги сўров №2" in notification and "📅" not in notification
+    assert "📅" not in tg.session.last(CLIENT).text
 
 
 async def test_the_same_request_right_away_does_not_disturb_the_admin_again(tg_catalog):
@@ -430,17 +530,28 @@ async def test_database_from_an_older_version_is_brought_up_to_date(tmp_path):
     old_schema = old_schema.replace("    audience     TEXT NOT NULL DEFAULT 'student,family,other',\n", "")
     old_schema = re.sub(r"    (ticket_id|header) .*\n", "", old_schema)
     assert "audience" not in old_schema and "ticket_id" not in old_schema
+    old_leads = (
+        "CREATE TABLE leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, "
+        "district TEXT NOT NULL DEFAULT '', audience TEXT NOT NULL, note TEXT, "
+        "created_at TEXT NOT NULL DEFAULT (datetime('now')));"
+    )
     with sqlite3.connect(path) as conn:
-        conn.executescript(old_schema)
+        conn.executescript(old_schema + old_leads)
         conn.execute("INSERT INTO properties (kind, name) VALUES ('house', 'Old house')")
         conn.execute("INSERT INTO support_links (chat_id, message_id, user_id) VALUES (?, 5, ?)", (ADMIN, CLIENT))
+        conn.execute("INSERT INTO leads (user_id, kind, district, audience) VALUES (?, 'apartment', 'Fatih', 'family')",
+                     (CLIENT,))
     db = Database(path)
     await db.connect()
     try:
         [prop] = await db.list_properties(include_inactive=True)
         assert prop.kind == "apartment" and prop.audience == {"student", "family", "other"}
-        await db.create_lead(CLIENT, "hostel", "Fatih", "student")  # the requests table was added
-        assert await db.count_leads() == 1
+        # Old requests have no days; new hostel requests keep them.
+        check_in, check_out = today(), today() + timedelta(days=3)
+        await db.create_lead(CLIENT, "hostel", "Fatih", "student", check_in=check_in, check_out=check_out)
+        new, old = await db.list_leads(limit=10)
+        assert (old.kind, old.check_in, old.check_out) == ("apartment", None, None)
+        assert (new.kind, new.check_in, new.check_out) == ("hostel", check_in, check_out)
         # Client messages from before keep working; new ones know their request.
         assert await db.get_support_link(ADMIN, 5) == (CLIENT, None)
         ticket_id = await db.create_ticket(CLIENT)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from datetime import date
 from functools import partial
 from typing import Any
 from urllib.parse import quote
@@ -31,7 +32,7 @@ from bot.keyboards import support_kb
 from bot.services.catalog import kind_title
 from bot.services.messages import edit_or_send
 from bot.services.notify import admin_lang, admin_targets, deliver, group_moved
-from bot.services.render import client_line
+from bot.services.render import client_line, stay_dates
 from bot.services.tickets import busy_alert, refresh_ticket, take_kb
 from bot.states import SupportStates
 from bot.utils import esc, truncate
@@ -113,16 +114,22 @@ def write_admin_kb(lang: str, settings: Settings, draft: str | None = None) -> I
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_write_admin"), url=url)]])
 
 
-def lead_draft(lang: str, kind: str, district: str, audience: str, note: str | None = None) -> str:
+def lead_draft(
+    lang: str, kind: str, district: str, audience: str, note: str | None = None,
+    check_in: date | None = None, check_out: date | None = None,
+) -> str:
     """The client's ready-made message to the admin: «…сўров қолдирдим: Квартира (6–12 ой), Fatih тумани, ким учун: Оила.»"""
     if note:  # «✍️ Бошқа»: the client's own words say who it is for
         who = truncate(note, DRAFT_NOTE_LIMIT)
     else:
         who = t(lang, f"aud_{audience}").removeprefix(AUDIENCE_EMOJI.get(audience, "")).strip()
-    return t(lang, "lead_draft", kind=t(lang, f"kinds_{kind}"), district=district, audience=who)
+    dates = ""
+    if check_in and check_out:  # hostels: «, 20.12.2026 дан 25.12.2026 гача»
+        dates = t(lang, "lead_draft_dates", check_in=f"{check_in:%d.%m.%Y}", check_out=f"{check_out:%d.%m.%Y}")
+    return t(lang, "lead_draft", kind=t(lang, f"kinds_{kind}"), district=district, audience=who, dates=dates)
 
 
-def _audience_line(audience: str | None, lang: str, note: str | None = None) -> str:
+def audience_line(audience: str | None, lang: str, note: str | None = None) -> str:
     """'🎓 Студент' or '✍️ Бошқа: «2 нафар ишчи»' on its own line, or nothing."""
     if not audience:
         return ""
@@ -130,25 +137,33 @@ def _audience_line(audience: str | None, lang: str, note: str | None = None) -> 
     return f"{label}: «{esc(note)}»\n" if note else f"{label}\n"
 
 
+def dates_line(check_in: date | None, check_out: date | None, lang: str) -> str:
+    """The days of a hostel request on their own line, or nothing."""
+    text = stay_dates(check_in, check_out, lang)
+    return f"{text}\n" if text else ""
+
+
 async def send_lead(
     message: Message, state: FSMContext, lang: str, db: Database, settings: Settings, bot: Bot,
-    client: TgUser, kind: str, district: str, audience: str, note: str | None = None, *, edit: bool = False,
+    client: TgUser, kind: str, district: str, audience: str, note: str | None = None, *,
+    check_in: date | None = None, check_out: date | None = None, edit: bool = False,
 ) -> None:
-    """The client chose the kind, the district and who the place is for: tell the admins right away.
+    """The client chose the kind, the district, who the place is for (and for hostels, the days): tell the admins.
 
     The request is saved for «📊 Сўровлар» in the admin panel. The client gets a confirmation
     with «✍️ Админга ёзиш» and can keep writing here — the messages go to the admins.
     """
-    topic = f"lead:{kind}:{district.casefold()}:{audience}:{note or ''}"
+    topic = f"lead:{kind}:{district.casefold()}:{audience}:{note or ''}:{check_in}:{check_out}"
     ticket_id = _recent_ticket(client.id, topic)
     if ticket_id is None:
-        lead_id = await db.create_lead(client.id, kind, district, audience, note)
+        lead_id = await db.create_lead(client.id, kind, district, audience, note, check_in, check_out)
 
         def render(admin_language: str) -> str:
             return t(
                 admin_language, "adm_lead",
                 id=lead_id, kind=kind_title(kind, admin_language), district=esc(district or "—"),
-                audience=_audience_line(audience, admin_language, note),
+                audience=audience_line(audience, admin_language, note),
+                dates=dates_line(check_in, check_out, admin_language),
                 client=client_line(client.id, client.full_name, client.username, admin_language),
             )
 
@@ -159,11 +174,11 @@ async def send_lead(
         await message.answer(t(lang, "support_unavailable"))
         return
     await _open_chat(state, ticket_id)
-    markup = write_admin_kb(lang, settings, lead_draft(lang, kind, district, audience, note))
+    markup = write_admin_kb(lang, settings, lead_draft(lang, kind, district, audience, note, check_in, check_out))
     text = t(
         lang, "lead_sent",
-        kind=kind_title(kind, lang), district=esc(district), audience=_audience_line(audience, lang, note),
-        hint=t(lang, "lead_hint_button" if markup else "lead_hint"),
+        kind=kind_title(kind, lang), district=esc(district), audience=audience_line(audience, lang, note),
+        dates=dates_line(check_in, check_out, lang), hint=t(lang, "lead_hint_button" if markup else "lead_hint"),
     )
     if edit:
         await edit_or_send(message, text, markup)
@@ -180,7 +195,7 @@ async def request_price(
         return t(
             admin_language, "adm_price_request",
             emoji=KIND_EMOJI.get(prop.kind, "🏠"), name=esc(prop.name), district=esc(prop.district or "—"),
-            audience=_audience_line(audience, admin_language, note),
+            audience=audience_line(audience, admin_language, note),
             client=client_line(client.id, client.full_name, client.username, admin_language),
         )
 

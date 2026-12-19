@@ -5,6 +5,8 @@ from aiogram.fsm.state import State, StatesGroup
 
 class StayStates(StatesGroup):
     other_text = State()  # «✍️ Бошқа»: the client writes who the place is for
+    request_check_in = State()  # hostel request: from which day…
+    request_check_out = State()  # …until which day
     check_in = State()
     check_out = State()
     guests = State()

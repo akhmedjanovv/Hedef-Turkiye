@@ -101,7 +101,7 @@ STRINGS: dict[str, str] = {
     "btn_request_place": "📩 Отправить запрос",
     "lead_sent": (
         "📩 <b>Ваш запрос отправлен администратору!</b>\n\n"
-        "{kind} · 📍 {district}\n{audience}\n"
+        "{kind} · 📍 {district}\n{audience}{dates}\n"
         "👨‍💼 Администратор скоро свяжется с вами.\n{hint}"
     ),
     "lead_hint": "💬 Если есть вопросы — пишите сюда, мы передадим администратору.",
@@ -110,7 +110,9 @@ STRINGS: dict[str, str] = {
         "текст запроса уже будет набран, останется только отправить."
     ),
     # Plain text (not HTML): typed into the client's message field in the admin's chat.
-    "lead_draft": "Здравствуйте! Пишу по запросу из бота: {kind}, район {district}, для кого: {audience}.",
+    "lead_draft": "Здравствуйте! Пишу по запросу из бота: {kind}, район {district}, для кого: {audience}{dates}.",
+    "lead_draft_dates": ", с {check_in} по {check_out}",
+    "lead_dates": "📅 <b>{check_in}</b> — <b>{check_out}</b> · {nights}",
     "btn_write_admin": "✍️ Написать админу",
     "card_prices": "💰 <b>Цены (за 1 ночь):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
@@ -287,7 +289,7 @@ STRINGS: dict[str, str] = {
         "<i>Чтобы ответить, сделайте «Reply» (Ответить) на это сообщение.</i>"
     ),
     "adm_lead": (
-        "📩 <b>Новый запрос №{id}</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
+        "📩 <b>Новый запрос №{id}</b>\n{kind} · 📍 {district}\n{audience}{dates}{client}\n\n"
         "<i>Чтобы ответить, сделайте «Reply» (Ответить) на это сообщение или нажмите на имя клиента "
         "и напишите ему напрямую.</i>"
     ),

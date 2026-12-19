@@ -99,7 +99,7 @@ STRINGS: dict[str, str] = {
     "btn_request_place": "📩 Send a request",
     "lead_sent": (
         "📩 <b>Your request has been sent to the admin!</b>\n\n"
-        "{kind} · 📍 {district}\n{audience}\n"
+        "{kind} · 📍 {district}\n{audience}{dates}\n"
         "👨‍💼 The admin will contact you soon.\n{hint}"
     ),
     "lead_hint": "💬 Any questions? Write here and we'll pass them on to the admin.",
@@ -108,7 +108,11 @@ STRINGS: dict[str, str] = {
         "with your request already typed, just send it."
     ),
     # Plain text (not HTML): typed into the client's message field in the admin's chat.
-    "lead_draft": "Hello! I'm writing about my request in the bot: {kind}, {district} district, for: {audience}.",
+    "lead_draft": (
+        "Hello! I'm writing about my request in the bot: {kind}, {district} district, for: {audience}{dates}."
+    ),
+    "lead_draft_dates": ", from {check_in} to {check_out}",
+    "lead_dates": "📅 <b>{check_in}</b> — <b>{check_out}</b> · {nights}",
     "btn_write_admin": "✍️ Write to the admin",
     "card_prices": "💰 <b>Prices (per night):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
@@ -282,7 +286,7 @@ STRINGS: dict[str, str] = {
         "<i>To answer, use «Reply» on this message.</i>"
     ),
     "adm_lead": (
-        "📩 <b>New request #{id}</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
+        "📩 <b>New request #{id}</b>\n{kind} · 📍 {district}\n{audience}{dates}{client}\n\n"
         "<i>To answer, use «Reply» on this message, or tap the client's name and write to them directly.</i>"
     ),
     "adm_btn_edit_aud": "👥 For whom",

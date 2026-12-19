@@ -103,7 +103,7 @@ STRINGS: dict[str, str] = {
     "btn_request_place": "📩 Сўров юбориш",
     "lead_sent": (
         "📩 <b>Сўровингиз админга юборилди!</b>\n\n"
-        "{kind} · 📍 {district}\n{audience}\n"
+        "{kind} · 📍 {district}\n{audience}{dates}\n"
         "👨‍💼 Админ сиз билан тез орада боғланади.\n{hint}"
     ),
     "lead_hint": "💬 Саволингиз бўлса, шу ерга ёзинг — админга етказамиз.",
@@ -112,7 +112,11 @@ STRINGS: dict[str, str] = {
         "сўровингиз матни ёзилган бўлади, фақат юборинг."
     ),
     # Plain text (not HTML): typed into the client's message field in the admin's chat.
-    "lead_draft": "Ассалому алайкум! Ботда сўров қолдирдим: {kind}, {district} тумани, ким учун: {audience}.",
+    "lead_draft": (
+        "Ассалому алайкум! Ботда сўров қолдирдим: {kind}, {district} тумани, ким учун: {audience}{dates}."
+    ),
+    "lead_draft_dates": ", {check_in} дан {check_out} гача",
+    "lead_dates": "📅 <b>{check_in}</b> — <b>{check_out}</b> · {nights}",
     "btn_write_admin": "✍️ Админга ёзиш",
     "card_prices": "💰 <b>Нархлар (1 кеча учун):</b>",
     "card_room_line": "• {name} — <b>{price}</b> (👤 {capacity})",
@@ -289,7 +293,7 @@ STRINGS: dict[str, str] = {
         "<i>Жавоб бериш учун шу хабарга «Reply» (Жавоб) қилиб ёзинг.</i>"
     ),
     "adm_lead": (
-        "📩 <b>Янги сўров №{id}</b>\n{kind} · 📍 {district}\n{audience}{client}\n\n"
+        "📩 <b>Янги сўров №{id}</b>\n{kind} · 📍 {district}\n{audience}{dates}{client}\n\n"
         "<i>Жавоб бериш учун шу хабарга «Reply» (Жавоб) қилиб ёзинг ёки мижознинг исмини босиб, "
         "унга тўғридан-тўғри ёзинг.</i>"
     ),
