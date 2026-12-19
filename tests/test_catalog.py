@@ -179,7 +179,9 @@ async def test_districts_of_places_outside_the_list_are_added(tg_catalog):
     await start(tg, CLIENT)
     await tg.send(CLIENT, t(UZ, "btn_stays"))
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
-    assert tg.button_texts(CLIENT) == ["📍 Fatih", "📍 Zeytinburnu", "📍 Bayrampaşa", "📍 Sarıyer", t(UZ, "btn_back")]
+    assert tg.button_texts(CLIENT) == [
+        "📍 Fatih", "📍 Zeytinburnu", "📍 Bayrampaşa", "📍 Sarıyer", t(UZ, "btn_hostel_times"), t(UZ, "btn_back")
+    ]
 
 
 async def test_without_any_districts_the_section_offers_to_write_to_the_admin(seeded_db):
@@ -208,9 +210,9 @@ async def test_the_default_list_has_the_15_districts_from_the_survey(seeded_db):
         message = tg.session.last(CLIENT)
         rows = [[button.text for button in row] for row in message.markup.inline_keyboard]
         assert rows[0] == ["📍 Fatih", "📍 Zeytinburnu"]  # two per row when there are many
-        assert rows[-1] == [t(UZ, "btn_back")]
-        assert sum(len(row) for row in rows[:-1]) == 15
-        assert "📍 Başakşehir" in rows[-2]
+        assert rows[-2:] == [[t(UZ, "btn_hostel_times")], [t(UZ, "btn_back")]]
+        assert sum(len(row) for row in rows[:-2]) == 15
+        assert "📍 Başakşehir" in rows[-3]
     finally:
         tg.close()
 
@@ -248,6 +250,57 @@ async def test_old_buttons_are_handled_after_the_update(tg_catalog):
     )
     assert any("Янги сўров" in text for text in sent_texts(requests, ADMIN))
     assert await db.count_leads() == 1
+
+
+async def test_hostel_menu_says_when_to_check_in_and_out_and_admins_set_the_times(tg_catalog):
+    tg = tg_catalog
+    await start(tg, CLIENT)
+    await tg.send(CLIENT, t(UZ, "btn_stays"))
+    await tg.press(CLIENT, data=KindCB(kind="apartment"))
+    assert t(UZ, "btn_hostel_times") not in tg.button_texts(CLIENT)  # only hostels have check-in times
+    await tg.press(CLIENT, text=t(UZ, "btn_back"))
+    await tg.press(CLIENT, data=KindCB(kind="hostel"))
+    assert tg.button_texts(CLIENT)[-2:] == [t(UZ, "btn_hostel_times"), t(UZ, "btn_back")]
+    await tg.press(CLIENT, text=t(UZ, "btn_hostel_times"))
+    assert tg.session.last(CLIENT).text == t(UZ, "hostel_times", check_in="14:00", check_out="12:00")
+    assert tg.button_texts(CLIENT) == [t(UZ, "btn_write_manager"), t(UZ, "btn_back")]
+    await tg.press(CLIENT, text=t(UZ, "btn_back"))
+    assert t(UZ, "stays_choose_district") in tg.session.last(CLIENT).text
+
+    # The admin puts in their own times: ⚙️ Админ панел → 🕑.
+    await start(tg, ADMIN)
+    await tg.send(ADMIN, t(UZ, "btn_admin"))
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_hostel_times"))
+    assert tg.session.last(ADMIN).text == t(UZ, "adm_hostel_times", check_in="14:00", check_out="12:00")
+    requests = await tg.press(ADMIN, text=t(UZ, "adm_btn_check_in_time"))
+    assert sent_texts(requests) == [t(UZ, "adm_ask_check_in_time", current="14:00")]
+    assert reply_keyboard(requests) == [t(UZ, "btn_cancel")]
+    requests = await tg.send(ADMIN, "25:00")
+    assert sent_texts(requests) == [t(UZ, "adm_bad_time")]
+    requests = await tg.send(ADMIN, "15")
+    assert sent_texts(requests) == [t(UZ, "adm_saved"), t(UZ, "adm_hostel_times", check_in="15:00", check_out="12:00")]
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_check_out_time"))
+    await tg.send(ADMIN, "11.30")
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_check_out_time"))
+    await tg.send(ADMIN, t(UZ, "btn_cancel"))  # changed their mind: stays 11:30
+    await tg.send(ADMIN, t(UZ, "btn_admin"))
+    await tg.press(ADMIN, text=t(UZ, "adm_btn_hostel_times"))
+    assert tg.session.last(ADMIN).text == t(UZ, "adm_hostel_times", check_in="15:00", check_out="11:30")
+
+    # Clients see the new times right away; other people can't change them.
+    await tg.press(CLIENT, text=t(UZ, "btn_hostel_times"))
+    assert tg.session.last(CLIENT).text == t(UZ, "hostel_times", check_in="15:00", check_out="11:30")
+    requests = await tg.press_raw(CLIENT, AdmCB(act="htime", val="in").pack(), tg.session.last(CLIENT))
+    assert alerts(requests) == [t(UZ, "expired")]
+
+
+def test_admins_can_type_the_time_in_any_usual_way():
+    from bot.handlers.admin.checkin import parse_clock
+
+    assert [parse_clock(text) for text in ("14:00", " 9:30 ", "14.30", "1430", "14", "9")] == [
+        "14:00", "09:30", "14:30", "14:30", "14:00", "09:00",
+    ]
+    assert [parse_clock(text) for text in ("24", "14:60", "abc", "", None)] == [None] * 5
 
 
 # ------------------------------------------------------- booking mode: cards
@@ -447,5 +500,6 @@ async def test_database_from_an_older_version_is_brought_up_to_date(tmp_path):
         await db.add_support_link(ADMIN, 6, CLIENT, ticket_id, header="📩 <b>Мижоздан хабар</b>")
         assert await db.get_support_link(ADMIN, 6) == (CLIENT, ticket_id)
         assert await db.ticket_headers(ticket_id) == [(ADMIN, 6, "📩 <b>Мижоздан хабар</b>")]
+        assert await db.get_setting("hostel_check_in") is None  # the settings table was added
     finally:
         await db.close()

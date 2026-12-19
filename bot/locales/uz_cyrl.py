@@ -78,6 +78,14 @@ STRINGS: dict[str, str] = {
     "stays_empty": "😔 Ҳозирча бу бўлимда жойлар йўқ. Саволингиз бўлса, админга ёзинг 👇",
     "stays_choose_kind": "🏨 <b>Яшаш жойлари</b>\n\nҚандай турдаги жой керак?",
     "stays_choose_district": "📍 Қайси туманда?",
+    "btn_hostel_times": "🕑 Кириш ва чиқиш вақти",
+    "hostel_times": (
+        "🕑 <b>Ҳостелга кириш ва чиқиш вақти</b>\n\n"
+        "🛬 Кириш (check-in): соат <b>{check_in}</b> дан\n"
+        "🛫 Чиқиш (check-out): соат <b>{check_out}</b> гача\n\n"
+        "🪪 Жойлашаётганда паспортингиз керак бўлади.\n"
+        "⏰ Эртароқ кириш ёки кечроқ чиқиш керак бўлса, олдиндан менежерга ёзинг."
+    ),
     "district_other": "Бошқа ҳудуд",
     "btn_price": "💰 Нархини билиш",
     "price_request_sent": (
@@ -587,6 +595,22 @@ STRINGS: dict[str, str] = {
     "adm_ask_number": "✏️ Янги қийматни рақам билан ёзинг.\n\nҲозирги қиймат: <code>{current}</code>",
     # --------------------------------------------------- admin: transfer prices
     "adm_prices_title": "🚖 <b>Трансфер нархлари</b>\n\nЎзгартириш учун керакли қаторни танланг:",
+    "adm_btn_hostel_times": "🕑 Кириш/чиқиш вақти",
+    "adm_hostel_times": (
+        "🕑 <b>Ҳостелга кириш ва чиқиш вақти</b>\n\n"
+        "🛬 Кириш: соат <b>{check_in}</b> дан\n"
+        "🛫 Чиқиш: соат <b>{check_out}</b> гача\n\n"
+        "Мижозлар буни 🏨 Яшаш жойлари → 🛏 Ҳостел бўлимида кўради. Ўзгартириш учун тугмани босинг:"
+    ),
+    "adm_btn_check_in_time": "🛬 Кириш вақти",
+    "adm_btn_check_out_time": "🛫 Чиқиш вақти",
+    "adm_ask_check_in_time": (
+        "🛬 Ҳостелга соат нечадан кириш мумкин? Масалан: <code>14:00</code>\n\nҲозир: <code>{current}</code>"
+    ),
+    "adm_ask_check_out_time": (
+        "🛫 Соат нечагача чиқиш керак? Масалан: <code>12:00</code>\n\nҲозир: <code>{current}</code>"
+    ),
+    "adm_bad_time": "⚠️ Вақтни соат ва дақиқа билан ёзинг, масалан: <code>14:00</code>",
     "adm_price_btn": "{emoji} {vehicle} · {airport} — {price}",
     "adm_ask_price": (
         "✏️ {vehicle} · {airport} учун янги нархни ёзинг ({currency}).\n\nҲозирги нарх: <code>{current}</code>"

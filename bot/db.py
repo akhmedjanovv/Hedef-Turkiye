@@ -3,8 +3,9 @@
 Tables: users, properties (hostels/apartments), rooms (bookable room or bed types
 of a property), bookings, transfers, transfer_prices, support_links, leads
 («what place, where, for whom» requests clients send from the 🏨 section), tickets
-(who of the admins took or answered a client's request) and chat_moves (the admin
-group's new ID after Telegram turned it into a supergroup).
+(who of the admins took or answered a client's request), chat_moves (the admin
+group's new ID after Telegram turned it into a supergroup) and bot_settings (values the
+admins change in the bot, e.g. the hostel check-in time).
 """
 
 from __future__ import annotations
@@ -153,6 +154,12 @@ CREATE INDEX IF NOT EXISTS idx_tickets_lead ON tickets(lead_id);
 CREATE TABLE IF NOT EXISTS chat_moves (
     old_id  INTEGER PRIMARY KEY,
     new_id  INTEGER NOT NULL
+);
+
+-- Values the admins change from the admin panel.
+CREATE TABLE IF NOT EXISTS bot_settings (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
 );
 """
 
@@ -909,6 +916,15 @@ class Database:
             (ticket_id,),
         )
         return [(row["chat_id"], row["message_id"], row["header"]) for row in rows]
+
+    # ------------------------------------------------------------- settings
+
+    async def get_setting(self, key: str) -> str | None:
+        row = await self._one("SELECT value FROM bot_settings WHERE key = ?", (key,))
+        return row["value"] if row else None
+
+    async def set_setting(self, key: str, value: str) -> None:
+        await self._write("INSERT OR REPLACE INTO bot_settings (key, value) VALUES (?, ?)", (key, value))
 
     # ------------------------------------------------------------ chat moves
 

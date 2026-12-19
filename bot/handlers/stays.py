@@ -27,6 +27,7 @@ from bot.callbacks import (
     CardCB,
     DistrictCB,
     FlowCB,
+    InfoCB,
     KindCB,
     NumCB,
     PlaceReqCB,
@@ -50,7 +51,7 @@ from bot.db import Database, Property, Room, User
 from bot.handlers import checkout, support
 from bot.i18n import plural, t
 from bot.keyboards import cancel_kb, main_menu_kb, nav_row, numbers_kb
-from bot.services.catalog import District, district_title, districts, kind_title
+from bot.services.catalog import District, district_title, districts, hostel_times, kind_title
 from bot.services.messages import edit_markup, edit_or_send, safe_delete
 from bot.services.render import property_card, room_title
 from bot.states import StayStates
@@ -111,10 +112,25 @@ async def show_districts(
         question = t(lang, "stays_empty")
         builder.button(text=t(lang, "btn_write_manager"), callback_data=SupportCB(act="start"))
     builder.adjust(2 if len(groups) > 6 else 1)
+    if kind == "hostel":
+        builder.row(InlineKeyboardButton(
+            text=t(lang, "btn_hostel_times"), callback_data=InfoCB(topic="checkin").pack()
+        ))
     builder.row(InlineKeyboardButton(
         text=t(lang, "btn_back"), callback_data=PropActCB(act="kinds", pid=0).pack()
     ))
     await _send(message, f"<b>{kind_title(kind, lang)}</b>\n\n{question}", builder.as_markup(), edit=edit)
+
+
+async def show_hostel_times(message: Message, db: Database, lang: str) -> None:
+    """🕑 From when guests can check in and until when they check out (set in the admin panel)."""
+    check_in, check_out = await hostel_times(db)
+    builder = InlineKeyboardBuilder()
+    builder.button(text=t(lang, "btn_write_manager"), callback_data=SupportCB(act="start"))
+    builder.button(text=t(lang, "btn_back"), callback_data=KindCB(kind="hostel"))
+    builder.adjust(1)
+    text = t(lang, "hostel_times", check_in=check_in, check_out=check_out)
+    await edit_or_send(message, text, builder.as_markup())
 
 
 # --------------------------------------------------- step 3: who is it for
@@ -241,6 +257,12 @@ async def on_kind(cb: CallbackQuery, callback_data: KindCB, db: Database, lang: 
         await open_catalog(cb.message, lang, edit=True)
         return
     await show_districts(cb.message, db, lang, settings, callback_data.kind)
+
+
+@router.callback_query(InfoCB.filter(F.topic == "checkin"))
+async def on_hostel_times(cb: CallbackQuery, db: Database, lang: str) -> None:
+    await cb.answer()
+    await show_hostel_times(cb.message, db, lang)
 
 
 @router.callback_query(DistrictCB.filter())

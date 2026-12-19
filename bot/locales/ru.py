@@ -74,6 +74,14 @@ STRINGS: dict[str, str] = {
     "stays_empty": "😔 Пока в этом разделе нет мест. Если есть вопросы — напишите администратору 👇",
     "stays_choose_kind": "🏨 <b>Жильё</b>\n\nКакой тип жилья вас интересует?",
     "stays_choose_district": "📍 В каком районе?",
+    "btn_hostel_times": "🕑 Время заезда и выезда",
+    "hostel_times": (
+        "🕑 <b>Заезд и выезд в хостеле</b>\n\n"
+        "🛬 Заезд (check-in): с <b>{check_in}</b>\n"
+        "🛫 Выезд (check-out): до <b>{check_out}</b>\n\n"
+        "🪪 При заселении понадобится паспорт.\n"
+        "⏰ Если нужен ранний заезд или поздний выезд, заранее напишите менеджеру."
+    ),
     "district_other": "Другой район",
     "btn_price": "💰 Узнать цену",
     "price_request_sent": (
@@ -585,6 +593,22 @@ STRINGS: dict[str, str] = {
     "adm_ask_number": "✏️ Напишите новое значение числом.\n\nТекущее значение: <code>{current}</code>",
     # --------------------------------------------------- admin: transfer prices
     "adm_prices_title": "🚖 <b>Цены трансфера</b>\n\nВыберите строку, чтобы изменить цену:",
+    "adm_btn_hostel_times": "🕑 Заезд и выезд",
+    "adm_hostel_times": (
+        "🕑 <b>Время заезда и выезда в хостеле</b>\n\n"
+        "🛬 Заезд: с <b>{check_in}</b>\n"
+        "🛫 Выезд: до <b>{check_out}</b>\n\n"
+        "Клиенты видят это в разделе 🏨 Жильё → 🛏 Хостел. Чтобы изменить, нажмите кнопку:"
+    ),
+    "adm_btn_check_in_time": "🛬 Время заезда",
+    "adm_btn_check_out_time": "🛫 Время выезда",
+    "adm_ask_check_in_time": (
+        "🛬 С какого времени можно заселиться? Например: <code>14:00</code>\n\nСейчас: <code>{current}</code>"
+    ),
+    "adm_ask_check_out_time": (
+        "🛫 До какого времени нужно выехать? Например: <code>12:00</code>\n\nСейчас: <code>{current}</code>"
+    ),
+    "adm_bad_time": "⚠️ Напишите время в часах и минутах, например: <code>14:00</code>",
     "adm_price_btn": "{emoji} {vehicle} · {airport} — {price}",
     "adm_ask_price": (
         "✏️ Напишите новую цену для {vehicle} · {airport} ({currency}).\n\nТекущая цена: <code>{current}</code>"

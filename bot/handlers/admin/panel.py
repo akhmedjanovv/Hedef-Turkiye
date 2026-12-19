@@ -40,10 +40,11 @@ def admin_menu_kb(lang: str, pending: int, leads_today: int) -> InlineKeyboardMa
     builder.button(text=t(lang, "adm_btn_pending", n=pending), callback_data=AdmCB(act="pending"))
     builder.button(text=t(lang, "adm_btn_upcoming"), callback_data=AdmCB(act="upcoming"))
     builder.button(text=t(lang, "adm_btn_props"), callback_data=AdmCB(act="props"))
+    builder.button(text=t(lang, "adm_btn_hostel_times"), callback_data=AdmCB(act="htimes"))
     builder.button(text=t(lang, "adm_btn_prices"), callback_data=AdmCB(act="prices"))
     builder.button(text=t(lang, "adm_btn_broadcast"), callback_data=AdmCB(act="broadcast"))
     builder.button(text=t(lang, "adm_btn_panel"), callback_data=AdmCB(act="panel"))
-    builder.adjust(1, 2, 2, 2, 1)
+    builder.adjust(1, 2, 2, 2, 2)
     return builder.as_markup()
 
 
