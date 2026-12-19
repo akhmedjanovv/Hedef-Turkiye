@@ -26,9 +26,6 @@ DEFAULT_DISTRICTS = (
     "Esenler", "Gaziosmanpaşa", "Başakşehir",
 )
 MAX_OTHER_TEXT = 200
-# Hostel check-in and check-out until the admin sets their own (⚙️ Админ панел → 🕑).
-DEFAULT_HOSTEL_CHECK_IN = "14:00"
-DEFAULT_HOSTEL_CHECK_OUT = "12:00"
 # Who the place is for: clients pick one, each property lists the ones it suits.
 AUDIENCES = ("student", "family", "other")
 AUDIENCE_EMOJI = {"student": "🎓", "family": "👨‍👩‍👧", "other": "✍️"}

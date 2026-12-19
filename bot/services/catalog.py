@@ -6,7 +6,7 @@ import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from bot.constants import AUDIENCES, DEFAULT_HOSTEL_CHECK_IN, DEFAULT_HOSTEL_CHECK_OUT, KIND_EMOJI
+from bot.constants import AUDIENCES, KIND_EMOJI
 from bot.db import Database, Property
 from bot.i18n import t
 
@@ -30,17 +30,6 @@ def district_key(name: str | None) -> str:
 
 def district_title(district: District, lang: str) -> str:
     return district.name or t(lang, "district_other")
-
-
-# bot_settings keys of the hostel check-in / check-out times
-HOSTEL_TIME_KEYS = {"in": "hostel_check_in", "out": "hostel_check_out"}
-
-
-async def hostel_times(db: Database) -> tuple[str, str]:
-    """('14:00', '12:00'): from when guests check in and until when they check out."""
-    check_in = await db.get_setting(HOSTEL_TIME_KEYS["in"]) or DEFAULT_HOSTEL_CHECK_IN
-    check_out = await db.get_setting(HOSTEL_TIME_KEYS["out"]) or DEFAULT_HOSTEL_CHECK_OUT
-    return check_in, check_out
 
 
 def kind_title(kind: str, lang: str) -> str:

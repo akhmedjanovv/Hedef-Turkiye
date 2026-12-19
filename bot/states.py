@@ -42,7 +42,6 @@ class AdminStates(StatesGroup):
     location = State()
     broadcast = State()
     broadcast_confirm = State()
-    hostel_time = State()  # 🕑 the hostel check-in or check-out time
 
 
 class NewPropertyStates(StatesGroup):

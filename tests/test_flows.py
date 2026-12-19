@@ -145,9 +145,7 @@ async def test_catalogue_kinds_districts_audience_cards_photos_and_map(tg):
 
     await tg.press(CLIENT, data=KindCB(kind="hostel"))
     # The chosen districts are always listed; the same district written differently is one button.
-    assert tg.button_texts(CLIENT) == [
-        "📍 Fatih (3)", "📍 Zeytinburnu", "📍 Bayrampaşa", t(UZ, "btn_hostel_times"), t(UZ, "btn_back")
-    ]
+    assert tg.button_texts(CLIENT) == ["📍 Fatih (3)", "📍 Zeytinburnu", "📍 Bayrampaşa", t(UZ, "btn_back")]
     await tg.press(CLIENT, data=DistrictCB(kind="hostel", d=FATIH))
     assert t(UZ, "stays_choose_audience") in tg.session.last(CLIENT).text
     assert tg.button_texts(CLIENT) == ["🎓 Студент", "👨‍👩‍👧 Оила", "✍️ Бошқа", t(UZ, "btn_back")]

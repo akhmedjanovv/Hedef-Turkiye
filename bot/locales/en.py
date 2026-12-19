@@ -74,14 +74,6 @@ STRINGS: dict[str, str] = {
     "stays_empty": "😔 There are no places in this section yet. If you have questions, message the admin 👇",
     "stays_choose_kind": "🏨 <b>Stays</b>\n\nWhat type of place are you looking for?",
     "stays_choose_district": "📍 Which district?",
-    "btn_hostel_times": "🕑 Check-in and check-out",
-    "hostel_times": (
-        "🕑 <b>Hostel check-in and check-out</b>\n\n"
-        "🛬 Check-in: from <b>{check_in}</b>\n"
-        "🛫 Check-out: until <b>{check_out}</b>\n\n"
-        "🪪 You will need your passport to check in.\n"
-        "⏰ Need an early check-in or a late check-out? Write to the manager in advance."
-    ),
     "district_other": "Other area",
     "btn_price": "💰 Ask the price",
     "price_request_sent": (
@@ -574,22 +566,6 @@ STRINGS: dict[str, str] = {
     "adm_ask_number": "✏️ Type the new value as a number.\n\nCurrent value: <code>{current}</code>",
     # --------------------------------------------------- admin: transfer prices
     "adm_prices_title": "🚖 <b>Transfer prices</b>\n\nChoose a line to change its price:",
-    "adm_btn_hostel_times": "🕑 Check-in/out times",
-    "adm_hostel_times": (
-        "🕑 <b>Hostel check-in and check-out</b>\n\n"
-        "🛬 Check-in: from <b>{check_in}</b>\n"
-        "🛫 Check-out: until <b>{check_out}</b>\n\n"
-        "Clients see this in 🏨 Stays → 🛏 Hostel. Press a button to change it:"
-    ),
-    "adm_btn_check_in_time": "🛬 Check-in time",
-    "adm_btn_check_out_time": "🛫 Check-out time",
-    "adm_ask_check_in_time": (
-        "🛬 From what time can guests check in? For example: <code>14:00</code>\n\nNow: <code>{current}</code>"
-    ),
-    "adm_ask_check_out_time": (
-        "🛫 By what time must guests check out? For example: <code>12:00</code>\n\nNow: <code>{current}</code>"
-    ),
-    "adm_bad_time": "⚠️ Write the time as hours and minutes, for example: <code>14:00</code>",
     "adm_price_btn": "{emoji} {vehicle} · {airport} — {price}",
     "adm_ask_price": (
         "✏️ Type the new price for {vehicle} · {airport} ({currency}).\n\nCurrent price: <code>{current}</code>"
