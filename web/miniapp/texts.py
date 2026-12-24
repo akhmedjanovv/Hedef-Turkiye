@@ -32,7 +32,7 @@ UZ_CYRL: dict[str, str] = {
     "day_taken": "Бу кун банд", "legend_busy": "банд кунлар", "min_nights_hint": "Камида {n}",
     "choose_dates": "Саналарни танланг", "choose_date": "Санани танланг", "any_dates": "Барча уйлар",
     # home
-    "brand_sub": "Истанбул · уйлар ва трансфер", "hello": "Хуш келибсиз!", "hello_name": "Салом, {name}!",
+    "brand_sub": "Истанбул · уйлар ва трансфер", "hello": "Хуш келибсиз!", "hello_name": "Ассалому алайкум, {name}!",
     "hero_sub": "Истанбулда бутун уйни кунлик ижарага олинг — фақат сиз ва яқинларингиз учун.",
     "seg_houses": "Кунлик уйлар", "seg_apartments": "Квартиралар", "district": "Туман", "all_districts": "Барча туманлар",
     "who_for": "Ким учун", "aud_student": "Талабалар", "aud_family": "Оилалар", "aud_other": "Бошқалар",
@@ -93,7 +93,7 @@ UZ_CYRL: dict[str, str] = {
     "request_next": "Админ сиз билан телефонда боғланиб, квартирани кўриш вақтини келишади.",
     "direction": "Йўналиш", "date": "Сана", "time": "Вақт", "flight": "Рейс рақами", "vehicle": "Машина",
     "passengers": "Йўловчилар", "price": "Нарх", "price_agree": "келишилади", "other_houses": "Бошқа уйлар",
-    "other_apartments": "Бошқа квартиралар", "write_admin": "Админга ёзиш", "write_draft": "Салом! Илова орқали ёзяпман.",
+    "other_apartments": "Бошқа квартиралар", "write_admin": "Админга ёзиш", "write_draft": "Ассалому алайкум! Илова орқали ёзяпман.",
     "cancel_booking": "Бронни бекор қилиш", "cancel_request": "Сўровни бекор қилиш",
     "cancel_q_b": "Бронни бекор қиласизми?", "cancel_q_s": "Сўровни бекор қиласизми?",
     "cancel_q_t": "Трансферни бекор қиласизми?", "cancel_yes": "Ҳа, бекор қилиш", "cancelled_ok": "Бекор қилинди",
