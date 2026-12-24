@@ -8,6 +8,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.callbacks import InfoCB, SupportCB
 from bot.config import Settings
+from bot.constants import INFO_TOPICS
 from bot.i18n import t
 from bot.keyboards import back_kb
 from bot.services.messages import edit_or_send
@@ -15,7 +16,7 @@ from bot.utils import esc
 
 router = Router(name="info")
 
-TOPICS = ("transport", "airports", "money", "sim", "places", "emergency")
+TOPICS = INFO_TOPICS
 
 
 def _menu_kb(lang: str) -> InlineKeyboardMarkup:

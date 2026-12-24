@@ -22,6 +22,8 @@ from bot.handlers.admin import moderation
 from bot.i18n import plural, t
 from bot.keyboards import back_kb
 from bot.middlewares import IsAdmin
+from bot.services import miniapp
+from bot.services.houses import app_button
 from bot.services.messages import edit_or_send
 from bot.services.render import vehicle_label
 from bot.utils import days_ago_utc, esc, fmt_date, fmt_money, now_local, split_text, today
@@ -47,8 +49,14 @@ def admin_menu_kb(lang: str, pending: int, leads_today: int) -> InlineKeyboardMa
     return builder.as_markup()
 
 
-async def send_admin_menu(message: Message, db: Database, lang: str, *, edit: bool = False) -> None:
+async def send_admin_menu(
+    message: Message, db: Database, lang: str, *, edit: bool = False, settings: Settings | None = None
+) -> None:
     markup = admin_menu_kb(lang, await db.count_pending(), await db.count_leads(days_ago_utc(1)))
+    if settings is not None and miniapp.app_url(settings) and message.chat.type == ChatType.PRIVATE:
+        button = app_button(settings, lang, "/admin", "btn_open_admin")
+        if button is not None:
+            markup = InlineKeyboardMarkup(inline_keyboard=[[button], *markup.inline_keyboard])
     if edit:
         await edit_or_send(message, t(lang, "adm_title"), markup)
     else:
@@ -56,10 +64,10 @@ async def send_admin_menu(message: Message, db: Database, lang: str, *, edit: bo
 
 
 @router.callback_query(AdmCB.filter(F.act == "menu"))
-async def on_menu(cb: CallbackQuery, state: FSMContext, db: Database, lang: str) -> None:
+async def on_menu(cb: CallbackQuery, state: FSMContext, db: Database, lang: str, settings: Settings) -> None:
     await state.clear()
     await cb.answer()
-    await send_admin_menu(cb.message, db, lang, edit=True)
+    await send_admin_menu(cb.message, db, lang, edit=True, settings=settings)
 
 
 @router.callback_query(AdmCB.filter(F.act == "stats"))

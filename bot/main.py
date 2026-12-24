@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from urllib.parse import urlparse
@@ -22,6 +23,7 @@ from bot.handlers import router as root_router
 from bot.i18n import set_default_lang, t
 from bot.middlewares import UserMiddleware
 from bot.seed import seed
+from bot.services import miniapp
 from web.app import prepare_store, start_web
 from web.store import Store
 
@@ -133,7 +135,8 @@ async def prepare_bot(bot: Bot, settings: Settings) -> None:
         logger.warning("Cannot set the bot description: %s", error)
 
 
-async def start_platform(settings: Settings, bot: Bot, bot_username: str) -> tuple[Store, AppRunner] | None:
+async def start_platform(settings: Settings, bot: Bot, bot_username: str, db: Database | None = None
+                         ) -> tuple[Store, AppRunner] | None:
     """Start the accounting platform next to the bot, on the same database file.
 
     If it cannot start (for example, the port is taken), the bot keeps working without it.
@@ -141,7 +144,7 @@ async def start_platform(settings: Settings, bot: Bot, bot_username: str) -> tup
     store = Store(settings.db_path)
     try:
         await prepare_store(store, settings)
-        runner = await start_web(store, settings, bot=bot, bot_username=bot_username)
+        runner = await start_web(store, settings, bot=bot, bot_username=bot_username, db=db)
     except Exception:
         logger.exception("The accounting platform could not start; the bot keeps working without it")
         await store.close()
@@ -171,12 +174,16 @@ async def main() -> None:
     db = Database(settings.db_path)
     await db.connect()
     platform: tuple[Store, AppRunner] | None = None
+    jobs: asyncio.Task | None = None
     try:
         await seed(db, settings)
         await prepare_bot(bot, settings)
         me = await bot.get_me()
         if settings.web_enabled:
-            platform = await start_platform(settings, bot, me.username or "")
+            platform = await start_platform(settings, bot, me.username or "", db)
+        if platform is not None:
+            await miniapp.apply_menu_button(bot, db, settings)
+        jobs = asyncio.create_task(miniapp.daily_loop(bot, db, settings))
         logger.info("Bot @%s is running. Press Ctrl+C to stop.", me.username)
         dispatcher = create_dispatcher(db, settings, store=platform[0] if platform else None)
         await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
@@ -184,6 +191,8 @@ async def main() -> None:
         sys.exit("Telegram rejected BOT_TOKEN: it is wrong or was revoked. "
                  "Copy the current token from @BotFather → /mybots → API Token.")
     finally:
+        if jobs is not None:
+            jobs.cancel()
         if platform is not None:
             store, runner = platform
             await runner.cleanup()

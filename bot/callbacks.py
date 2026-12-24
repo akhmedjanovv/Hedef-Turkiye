@@ -115,3 +115,10 @@ class TicketCB(CallbackData, prefix="tk"):
     """«🙋 Мен жавоб бераман» under a client's request in the admin chat."""
 
     id: int
+
+
+class ReqCB(CallbackData, prefix="rq"):
+    """Admin answer to a client's request for an apartment (from the Mini App)."""
+
+    id: int
+    act: str  # ok / no

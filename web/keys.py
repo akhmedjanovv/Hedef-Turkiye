@@ -16,6 +16,7 @@ STORE = web.AppKey("store", Store)
 SETTINGS = web.AppKey("settings", Settings)
 BOT = web.AppKey("bot", Any)  # aiogram Bot, or None in tests
 BOT_USERNAME = web.AppKey("bot_username", str)
+DB = web.AppKey("db", Any)  # the bot's Database (bot/db.py), for the Mini App; None if not started with the bot
 MODULES = web.AppKey("modules", list[Module])
 NAV = web.AppKey("nav", list[NavItem])
 LINKS = web.AppKey("links", dict[str, LinkResolver])

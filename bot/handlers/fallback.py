@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, ChatMemberUpdated, Message
 
@@ -12,6 +12,7 @@ from bot.config import Settings
 from bot.db import Database
 from bot.i18n import t
 from bot.keyboards import main_menu_kb
+from bot.utils import esc, normalize_phone
 
 router = Router(name="fallback")
 
@@ -37,6 +38,20 @@ async def chat_id(message: Message, db: Database, settings: Settings, lang: str,
     else:
         text += "\n\n" + t(lang, "id_admin" if is_admin else "id_user_hint")
     await message.answer(text)
+
+
+@router.message(F.chat.type == ChatType.PRIVATE, F.contact, StateFilter(None))
+async def shared_contact(message: Message, db: Database, lang: str) -> None:
+    """«My number» in the Mini App sends the person's contact to this chat: remember the phone."""
+    contact = message.contact
+    if contact.user_id != message.from_user.id:
+        await message.answer(t(lang, "use_menu"))
+        return
+    phone = normalize_phone(contact.phone_number)
+    if phone is None:
+        return
+    await db.set_user_contact(message.from_user.id, None, phone)
+    await message.answer(t(lang, "contact_saved", phone=esc(phone)))
 
 
 @router.message(F.chat.type == ChatType.PRIVATE)

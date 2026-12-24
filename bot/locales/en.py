@@ -616,4 +616,101 @@ STRINGS: dict[str, str] = {
         "Tap the button below to start 👇"
     ),
     "bot_short_description": "Hostels, 6–12 month apartments and airport transfers in Istanbul 🏨🚖",
+    # ------------------------------------------------------- whole houses (Mini App)
+    "pl_months": "month|months",
+    "whole_house": "entire house",
+    "time_from": "from {time}",
+    "time_until": "until {time}",
+    "house_block": "🔒 Dates closed (admin)",
+    "src_app": "📱 Via the Mini App",
+    "src_admin": "🧑‍💼 Added by an admin",
+    "lbl_admin_note": "📝 Admin note",
+    "lbl_arrived_at": "🛬 Checked in: {time}",
+    "lbl_left_at": "🏁 Checked out: {time}",
+    "lbl_reason": "Reason",
+    "st_staying": "🏠 Staying",
+    "adm_block_title": "🔒 <b>Closed dates {code}</b>",
+    "adm_btn_arrived": "🛬 Checked in",
+    "adm_btn_left": "🏁 Checked out",
+    "adm_btn_left_yes": "✅ Yes, left today",
+    "adm_left_early": (
+        "The guests were to stay until {date}. Mark that they left today? "
+        "The house becomes free for others from today."
+    ),
+    "adm_too_early": "The check-in day has not come yet: {date}.",
+    "act_confirmed": "✅ Confirmed",
+    "act_rejected": "🚫 Declined",
+    "act_cancelled": "❌ Cancelled",
+    "act_arrived": "🛬 Checked in",
+    "act_left": "🏁 Checked out",
+    "act_moved": "🗓 Dates changed",
+    "act_client_cancelled": "❌ Cancelled by the client",
+    "err_already_arrived": "The guests are already checked in — it can't be cancelled now.",
+    "err_not_confirmed": "Confirm the booking first.",
+    "err_already_left": "The guests are already checked out.",
+    "err_taken": "The house is taken on these dates.",
+    "err_bad_action": "This action is not available.",
+    "address_by_admin": "the admin will send the address",
+    "btn_open_app": "📱 Open the app",
+    "btn_open_order": "📱 Booking in the app",
+    "btn_open_orders": "📱 My orders",
+    "btn_open_admin": "📱 Admin section",
+    "btn_other_houses": "🏠 Other free houses",
+    "btn_other_apartments": "🏢 Other apartments",
+    "btn_route": "🧭 Get directions",
+    "house_confirmed": (
+        "✅ <b>Booking {code} is confirmed!</b>\n\n"
+        "{details}\n\n"
+        "🕑 Check-in: from {time}\n"
+        "📍 Address: {address}\n\n"
+        "When you are on your way or have a question, write here — we will meet you 🤝"
+    ),
+    "house_rejected": (
+        "😔 Sorry, we could not confirm booking <b>{code}</b>.{reason}\n\n"
+        "Have a look at other free houses for these dates 👇"
+    ),
+    "house_cancelled": "❌ Booking <b>{code}</b> is cancelled.{reason}\n\nIf you have questions, write here.",
+    "house_moved": "🗓 The dates of booking <b>{code}</b> have changed:\n\n{details}",
+    "house_left": "🙏 Thank you for choosing us! <b>{brand}</b> will be glad to host you again.",
+    "house_reminder": (
+        "⏰ <b>Check-in is tomorrow!</b>\n\n"
+        "🏠 {name}\n"
+        "📅 {date} · from {time}\n"
+        "📍 Address: {address}\n\n"
+        "Let us know roughly when you will arrive, and we will meet you."
+    ),
+    "adm_request_new": "🆕 <b>Apartment request {code}</b>",
+    "adm_request_title": "🏢 <b>Apartment request {code}</b>",
+    "adm_request_cancelled": "❌ <b>The client cancelled request {code}</b> · {name}",
+    "req_price_line": "💵 {price} / month",
+    "req_move_in": "📅 Move-in: <b>{date}</b>",
+    "req_months": "⏳ Term: <b>{months}</b>",
+    "rq_new": "🆕 New",
+    "rq_confirmed": "✅ Confirmed",
+    "rq_rejected": "🚫 Declined",
+    "rq_cancelled": "❌ Cancelled",
+    "req_confirmed": (
+        "✅ <b>{code}</b> — your request for the apartment «{name}» is confirmed!{reason}\n\n"
+        "The manager will contact you as agreed. Questions? Write here."
+    ),
+    "req_rejected": (
+        "😔 <b>{code}</b> — we could not confirm your request for the apartment «{name}».{reason}\n\n"
+        "Have a look at other apartments 👇"
+    ),
+    "digest_title": "📋 <b>Today's plan · {date}</b>",
+    "digest_line": "• {house} — {name}, {phone} · 👥 {guests}",
+    "digest_arrivals": "🛬 <b>Check-ins: {n}</b>",
+    "digest_departures": "🏁 <b>Check-outs: {n}</b>",
+    "digest_staying": "🏠 Staying now: <b>{n}</b>",
+    "digest_late_arrivals": "⚠️ <b>Check-in not marked: {n}</b>",
+    "digest_late_departures": "⚠️ <b>Check-out not marked: {n}</b>",
+    "digest_pending": "🕓 Bookings waiting for confirmation: <b>{n}</b>",
+    "digest_requests": "🏢 New apartment requests: <b>{n}</b>",
+    "miniapp_welcome": "📱 Houses, apartments and transfers can now be viewed and booked in the app 👇",
+    "miniapp_admin_hint": (
+        "📱 <b>Mini App (test)</b>\n\n"
+        "For now only admins see it. When you have added and checked the houses, turn on "
+        "«Open to everyone» in the app's «Settings»."
+    ),
+    "contact_saved": "✅ Your number is saved: {phone}",
 }

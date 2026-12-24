@@ -26,6 +26,21 @@ DEFAULT_DISTRICTS = (
     "Esenler", "Gaziosmanpaşa", "Başakşehir",
 )
 MAX_OTHER_TEXT = 200
+# Whole-house stays (the 🛏 hostel section): a house is always booked whole, for at least
+# its «minimum nights» (3–5 as a rule); long-term apartments are rented for months.
+DEFAULT_MIN_NIGHTS = 3
+MAX_MIN_NIGHTS = 30
+HOUSE_AMENITIES = (
+    "wifi", "kitchen", "washer", "ac", "heating", "tv", "parking", "elevator", "balcony",
+    "dishwasher", "iron", "hairdryer", "crib", "workspace", "furnished",
+)
+APARTMENT_LAYOUTS = ("1+0", "1+1", "2+1", "3+1", "4+1", "5+1")
+LEASE_MONTHS = (6, 12)
+DEFAULT_LEASE_MONTHS = 6
+# A client may have this many unanswered stay requests at a time (keeps houses from being held by spam).
+MAX_PENDING_PER_USER = 3
+# Apartment requests: new → confirmed (the admins talked to the client) / rejected; the client may cancel.
+REQUEST_STATUSES = ("new", "confirmed", "rejected", "cancelled")
 # Who the place is for: clients pick one, each property lists the ones it suits.
 AUDIENCES = ("student", "family", "other")
 AUDIENCE_EMOJI = {"student": "🎓", "family": "👨‍👩‍👧", "other": "✍️"}
@@ -75,3 +90,6 @@ MAX_GUESTS = 20
 MAX_PHOTOS = 10
 MAX_DESCRIPTION = 900
 MAX_COMMENT = 500
+
+# «Useful information» topics (texts: info_btn_<topic> / info_<topic> in the locales).
+INFO_TOPICS = ("transport", "airports", "money", "sim", "places", "emergency")

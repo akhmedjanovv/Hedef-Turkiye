@@ -7,7 +7,7 @@ from datetime import date
 from bot.constants import AIRPORTS, KIND_EMOJI, VEHICLES
 from bot.db import Booking, Property, Room, Transfer
 from bot.i18n import localized, plural, t
-from bot.utils import esc, fmt_date, fmt_money, today, truncate, user_link
+from bot.utils import db_time_local, esc, fmt_date, fmt_money, today, truncate, user_link
 
 MAX_CARD_ROOMS = 12
 
@@ -23,7 +23,9 @@ def order_end(order: Order) -> date:
 
 
 def display_status(order: Order) -> str:
-    """'completed' for confirmed orders whose date has passed."""
+    """'completed' for confirmed orders whose date has passed; 'staying' for guests in a house."""
+    if isinstance(order, Booking) and order.status == "confirmed" and order.arrived_at and not order.left_at:
+        return "staying"
     if order.status == "confirmed" and order_end(order) < today():
         return "completed"
     return order.status
@@ -70,7 +72,9 @@ def property_card(
     return "\n\n".join(parts)
 
 
-def stay_details(booking: Booking, lang: str, currency: str) -> str:
+def stay_details(booking: Booking, lang: str, currency: str, *, admin: bool = False) -> str:
+    if booking.room_is_unit:
+        return house_stay_details(booking, lang, currency, admin=admin)
     guests = plural(lang, booking.guests, "pl_people")
     if booking.units > 1:
         guests += f" · {t(lang, 'units_note', n=booking.units)}"
@@ -91,6 +95,50 @@ def stay_details(booking: Booking, lang: str, currency: str) -> str:
     ]
     if booking.comment:
         lines.append(f"{t(lang, 'lbl_comment')}: {esc(booking.comment)}")
+    return "\n".join(lines)
+
+
+def _stamp(raw: str | None) -> str:
+    moment = db_time_local(raw or "")
+    return f"{moment:%d.%m %H:%M}" if moment else ""
+
+
+def house_stay_details(booking: Booking, lang: str, currency: str, *, admin: bool = False) -> str:
+    """A whole house: the house, the days with check-in/out times, guests, total and contacts."""
+    lines = [f"🏠 <b>{esc(booking.property_name)}</b> · {t(lang, 'whole_house')}"]
+    place = booking.property_district if not admin and booking.status == "pending" else (
+        booking.property_address or booking.property_district
+    )
+    if place:
+        lines.append(f"📍 {esc(place)}")
+    lines += [
+        (f"{t(lang, 'lbl_check_in')}: <b>{fmt_date(booking.check_in, lang)}</b> · "
+         f"{t(lang, 'time_from', time=booking.check_in_time)}"),
+        (f"{t(lang, 'lbl_check_out')}: <b>{fmt_date(booking.check_out, lang)}</b> · "
+         f"{t(lang, 'time_until', time=booking.check_out_time)} ({plural(lang, booking.nights, 'pl_nights')})"),
+    ]
+    if booking.is_block:
+        lines.append(t(lang, "house_block"))
+    else:
+        lines += [
+            f"{t(lang, 'lbl_guests')}: <b>{plural(lang, booking.guests, 'pl_people')}</b>",
+            f"{t(lang, 'lbl_total')}: <b>{fmt_money(booking.total_price, currency)}</b>",
+            f"{t(lang, 'lbl_name')}: {esc(booking.contact_name)}",
+            f"{t(lang, 'lbl_phone')}: {esc(booking.phone)}",
+        ]
+    if booking.comment:
+        lines.append(f"{t(lang, 'lbl_comment')}: {esc(booking.comment)}")
+    if admin:
+        if booking.source in ("app", "admin"):
+            lines.append(t(lang, f"src_{booking.source}"))
+        if booking.admin_note:
+            lines.append(f"{t(lang, 'lbl_admin_note')}: {esc(booking.admin_note)}")
+        if booking.arrived_at:
+            lines.append(t(lang, "lbl_arrived_at", time=_stamp(booking.arrived_at)))
+        if booking.left_at:
+            lines.append(t(lang, "lbl_left_at", time=_stamp(booking.left_at)))
+    if booking.reason:
+        lines.append(f"{t(lang, 'lbl_reason')}: {esc(booking.reason)}")
     return "\n".join(lines)
 
 
@@ -131,9 +179,9 @@ def transfer_details(transfer: Transfer, lang: str, currency: str) -> str:
     return "\n".join(lines)
 
 
-def order_details(order: Order, lang: str, currency: str) -> str:
+def order_details(order: Order, lang: str, currency: str, *, admin: bool = False) -> str:
     if isinstance(order, Booking):
-        return stay_details(order, lang, currency)
+        return stay_details(order, lang, currency, admin=admin)
     return transfer_details(order, lang, currency)
 
 
@@ -145,7 +193,9 @@ def client_line(user_id: int, name: str, username: str | None, lang: str) -> str
 
 
 def admin_order_text(order: Order, lang: str, currency: str, *, new: bool = False) -> str:
-    if isinstance(order, Booking):
+    if isinstance(order, Booking) and order.is_block:
+        title = t(lang, "adm_block_title", code=order.code)
+    elif isinstance(order, Booking):
         title = t(lang, "adm_new_booking" if new else "adm_booking_title", code=order.code)
     else:
         title = t(lang, "adm_new_transfer" if new else "adm_transfer_title", code=order.code)
@@ -153,4 +203,4 @@ def admin_order_text(order: Order, lang: str, currency: str, *, new: bool = Fals
         client_line(order.user_id, order.contact_name, order.username, lang)
         + f"\n{t(lang, 'lbl_status')}: <b>{status_label(order, lang)}</b>"
     )
-    return "\n\n".join([title, order_details(order, lang, currency), footer])
+    return "\n\n".join([title, order_details(order, lang, currency, admin=True), footer])

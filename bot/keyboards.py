@@ -104,15 +104,25 @@ def back_kb(lang: str, callback_data: str) -> InlineKeyboardMarkup:
     )
 
 
-def moderation_kb(lang: str, kind: str, order_id: int, status: str, *, from_list: bool = False
-                  ) -> InlineKeyboardMarkup | None:
-    """Admin buttons under an order: confirm/decline for new ones, cancel for confirmed ones."""
+def moderation_kb(lang: str, kind: str, order_id: int, status: str, *, from_list: bool = False,
+                  order: object | None = None) -> InlineKeyboardMarkup | None:
+    """Admin buttons under an order: confirm/decline for new ones, cancel for confirmed ones.
+
+    A confirmed whole-house stay also gets «🛬 Келди» and then «🏁 Кетди».
+    """
     src = "l" if from_list else "n"
     builder = InlineKeyboardBuilder()
+    house = getattr(order, "room_is_unit", False) and not getattr(order, "is_block", False)
     if status == "pending":
         builder.button(text=t(lang, "adm_btn_confirm"), callback_data=ModCB(kind=kind, id=order_id, act="ok", src=src))
         builder.button(text=t(lang, "adm_btn_reject"), callback_data=ModCB(kind=kind, id=order_id, act="no", src=src))
+    elif status == "confirmed" and house and getattr(order, "arrived_at", None):
+        builder.button(text=t(lang, "adm_btn_left"), callback_data=ModCB(kind=kind, id=order_id, act="out", src=src))
     elif status == "confirmed":
+        if house:
+            builder.button(
+                text=t(lang, "adm_btn_arrived"), callback_data=ModCB(kind=kind, id=order_id, act="in", src=src)
+            )
         builder.button(
             text=t(lang, "adm_btn_cancel"), callback_data=ModCB(kind=kind, id=order_id, act="cancel", src=src)
         )

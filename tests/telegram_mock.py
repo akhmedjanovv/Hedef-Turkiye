@@ -30,6 +30,7 @@ from aiogram.methods import (
     EditMessageReplyMarkup,
     EditMessageText,
     ForwardMessage,
+    GetChatMenuButton,
     GetMe,
     GetMyDescription,
     GetMyShortDescription,
@@ -38,6 +39,7 @@ from aiogram.methods import (
     SendMessage,
     SendPhoto,
     SendVenue,
+    SetChatMenuButton,
     SetMyCommands,
     SetMyDescription,
     SetMyShortDescription,
@@ -52,6 +54,8 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Location,
+    MenuButtonCommands,
+    MenuButtonWebApp,
     Message,
     MessageId,
     PhotoSize,
@@ -132,6 +136,8 @@ def validate(method: TelegramMethod) -> None:
         assert len(method.description or "") <= 512, "bot description too long"
     if isinstance(method, SetMyShortDescription):
         assert len(method.short_description or "") <= 120, "short description too long"
+    if isinstance(method, SetChatMenuButton) and isinstance(method.menu_button, MenuButtonWebApp):
+        assert method.menu_button.text and method.menu_button.web_app.url.startswith("https://")
 
     markup = getattr(method, "reply_markup", None)
     if isinstance(markup, InlineKeyboardMarkup):
@@ -142,6 +148,10 @@ def validate(method: TelegramMethod) -> None:
                 assert button.text, "empty button text"
                 if button.callback_data is not None:
                     assert 1 <= len(button.callback_data.encode()) <= 64, button.callback_data
+                elif button.web_app is not None:  # Mini App buttons: https, and only in private chats
+                    assert button.web_app.url.startswith("https://"), button
+                    chat_id = getattr(method, "chat_id", None)
+                    assert isinstance(chat_id, int) and chat_id > 0, "web_app buttons work only in private chats"
                 else:
                     assert button.url and button.url.startswith(("https://", "tg://")), button
     elif isinstance(markup, ReplyKeyboardMarkup):
@@ -176,6 +186,7 @@ class MockSession(BaseSession):
         self.webhook_url = ""
         self.descriptions: dict[str | None, str] = {}
         self.short_descriptions: dict[str | None, str] = {}
+        self.menu_buttons: dict[int | None, Any] = {}  # chat (None: everyone) → the button next to the message field
         self._ids = itertools.count(10_000)
 
     async def close(self) -> None:
@@ -220,6 +231,11 @@ class MockSession(BaseSession):
         if isinstance(method, SetMyShortDescription):
             self.short_descriptions[method.language_code] = method.short_description
             return True
+        if isinstance(method, SetChatMenuButton):
+            self.menu_buttons[method.chat_id] = method.menu_button
+            return True
+        if isinstance(method, GetChatMenuButton):
+            return self.menu_buttons.get(method.chat_id) or self.menu_buttons.get(None) or MenuButtonCommands()
         if isinstance(method, SendMessage):
             return self._new(method.chat_id, text=method.text, markup=method.reply_markup)
         if isinstance(method, SendPhoto):

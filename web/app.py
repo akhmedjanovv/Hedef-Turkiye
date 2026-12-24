@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from bot.config import Settings
+from web import miniapp
 from web.auth import (
     SESSION_COOKIE,
     SESSION_TTL,
@@ -21,7 +22,9 @@ from web.auth import (
     sync_env_admins,
 )
 from web.i18n import SCRIPTS
-from web.keys import BOT, BOT_USERNAME, JINJA, LINKS, MODULES, NAV, SESSION, SETTINGS, STORE
+from web.keys import BOT, BOT_USERNAME, DB, JINJA, LINKS, MODULES, NAV, SESSION, SETTINGS, STORE
+from web.miniapp import CSP as MINIAPP_CSP
+from web.miniapp import is_miniapp_path
 from web.module import Module
 from web.render import WEB_DIR, current_session, current_user, local_path, make_env, render
 from web.store import Store
@@ -44,13 +47,16 @@ _ERROR_TEXTS = {
 # ------------------------------------------------------------- middlewares
 
 
-def _secure_headers(response: web.StreamResponse) -> None:
+def _secure_headers(response: web.StreamResponse, path: str = "") -> None:
     headers = response.headers
     headers.setdefault("X-Content-Type-Options", "nosniff")
-    headers.setdefault("X-Frame-Options", "DENY")
     headers.setdefault("Referrer-Policy", "same-origin")
-    headers.setdefault("Content-Security-Policy", CSP)
     headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if is_miniapp_path(path):  # Telegram Web shows the Mini App in a frame
+        headers.setdefault("Content-Security-Policy", MINIAPP_CSP)
+        return
+    headers.setdefault("X-Frame-Options", "DENY")
+    headers.setdefault("Content-Security-Policy", CSP)
 
 
 @web.middleware
@@ -58,9 +64,9 @@ async def headers_middleware(request: web.Request, handler):
     try:
         response = await handler(request)
     except web.HTTPException as exc:
-        _secure_headers(exc)
+        _secure_headers(exc, request.path)
         raise
-    _secure_headers(response)
+    _secure_headers(response, request.path)
     if not request.path.startswith("/static/"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
@@ -68,6 +74,8 @@ async def headers_middleware(request: web.Request, handler):
 
 @web.middleware
 async def error_middleware(request: web.Request, handler):
+    if is_miniapp_path(request.path):  # the Mini App answers with its own JSON errors
+        return await handler(request)
     try:
         return await handler(request)
     except web.HTTPException as exc:
@@ -101,7 +109,8 @@ def _same_origin(request: web.Request) -> bool:
 
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
-    if request.path == "/health" or request.path.startswith(_PUBLIC_PREFIXES):
+    # The Mini App checks Telegram's signature on each call instead of a session cookie.
+    if request.path == "/health" or request.path.startswith(_PUBLIC_PREFIXES) or is_miniapp_path(request.path):
         return await handler(request)
     session = await load_session(request.app[STORE], request.cookies.get(SESSION_COOKIE))
     if session is None:
@@ -197,7 +206,7 @@ async def dashboard(request: web.Request) -> web.Response:
 
 
 def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str = "",
-               modules: Sequence[Module] | None = None, strict: bool = False) -> web.Application:
+               modules: Sequence[Module] | None = None, strict: bool = False, db=None) -> web.Application:
     if modules is None:
         from web.modules import MODULES as DEFAULT_MODULES
 
@@ -209,6 +218,7 @@ def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str 
     app[SETTINGS] = settings
     app[BOT] = bot
     app[BOT_USERNAME] = bot_username
+    app[DB] = db
     app[MODULES] = list(modules)
     app[NAV] = sorted((item for module in modules for item in module.nav), key=lambda item: item.order)
     app[LINKS] = {kind: resolver for module in modules for kind, resolver in module.links.items()}
@@ -225,6 +235,8 @@ def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str 
     app.router.add_get("/", dashboard)
     for module in modules:
         module.setup(app)
+    if db is not None:
+        miniapp.setup(app, settings)
     return app
 
 
@@ -251,8 +263,9 @@ async def prepare_store(store: Store, settings: Settings, modules: Sequence[Modu
     await sync_env_admins(store, admin_ids, await _bot_user_names(store, admin_ids))
 
 
-async def start_web(store: Store, settings: Settings, *, bot=None, bot_username: str = "") -> web.AppRunner:
-    app = create_app(store, settings, bot=bot, bot_username=bot_username)
+async def start_web(store: Store, settings: Settings, *, bot=None, bot_username: str = "", db=None
+                    ) -> web.AppRunner:
+    app = create_app(store, settings, bot=bot, bot_username=bot_username, db=db)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, host="0.0.0.0", port=settings.web_port)

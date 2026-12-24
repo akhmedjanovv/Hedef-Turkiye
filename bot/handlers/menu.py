@@ -20,6 +20,7 @@ from bot.handlers import info, orders, stays, transfer
 from bot.handlers.admin import panel as admin_panel
 from bot.i18n import CHOOSE_LANG_TEXT, t, texts_of
 from bot.keyboards import lang_kb, main_menu_kb
+from bot.services import miniapp
 from bot.services.messages import safe_delete
 from bot.utils import esc
 
@@ -27,22 +28,27 @@ router = Router(name="menu")
 router.message.filter(F.chat.type == ChatType.PRIVATE)
 
 
-async def send_welcome(message: Message, lang: str, is_admin: bool, settings: Settings) -> None:
+async def send_welcome(message: Message, lang: str, is_admin: bool, settings: Settings, db: Database) -> None:
     await message.answer(
         t(lang, "welcome", name=esc(message.chat.first_name or ""), brand=esc(settings.brand_name)),
         reply_markup=main_menu_kb(lang, is_admin),
     )
+    app = await miniapp.welcome(db, settings, lang, is_admin=is_admin)
+    if app is not None:
+        text, markup = app
+        await message.answer(text, reply_markup=markup)
 
 
 @router.message(CommandStart())
 async def cmd_start(
-    message: Message, state: FSMContext, user: User | None, lang: str, is_admin: bool, settings: Settings
+    message: Message, state: FSMContext, db: Database, user: User | None, lang: str, is_admin: bool,
+    settings: Settings,
 ) -> None:
     await state.clear()
     if user is None or not user.lang:
         await message.answer(CHOOSE_LANG_TEXT, reply_markup=lang_kb())
         return
-    await send_welcome(message, lang, is_admin, settings)
+    await send_welcome(message, lang, is_admin, settings, db)
 
 
 @router.callback_query(LangCB.filter())
@@ -58,7 +64,7 @@ async def on_language(
     await cb.answer(t(code, "lang_saved"))
     await safe_delete(cb.message)
     if first_time:
-        await send_welcome(cb.message, code, is_admin, settings)
+        await send_welcome(cb.message, code, is_admin, settings, db)
     else:
         await cb.message.answer(t(code, "lang_changed"), reply_markup=main_menu_kb(code, is_admin))
 
@@ -102,12 +108,14 @@ async def menu_lang(message: Message, state: FSMContext, lang: str) -> None:
 
 @router.message(F.text.in_(texts_of("btn_admin")))
 @router.message(Command("admin"))
-async def menu_admin(message: Message, state: FSMContext, db: Database, lang: str, is_admin: bool) -> None:
+async def menu_admin(
+    message: Message, state: FSMContext, db: Database, lang: str, is_admin: bool, settings: Settings
+) -> None:
     if not is_admin:
         await message.answer(t(lang, "use_menu"), reply_markup=main_menu_kb(lang))
         return
     await state.clear()
-    await admin_panel.send_admin_menu(message, db, lang)
+    await admin_panel.send_admin_menu(message, db, lang, settings=settings)
 
 
 @router.message(Command("help"))
