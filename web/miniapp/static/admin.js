@@ -355,7 +355,9 @@
   // ------------------------------------------------------ houses and apartments
 
   route('/admin/houses', async ({ query }) => {
-    const kind = query.kind === 'apartment' ? 'apartment' : store.get('a_kind', 'hostel');
+    const kinds = ['hostel', 'apartment'];
+    const saved = store.get('a_kind', 'hostel');  // the «Houses» tab reopens the last choice; the switch's links name it
+    const kind = kinds.includes(query.kind) ? query.kind : kinds.includes(saved) ? saved : 'hostel';
     store.set('a_kind', kind);
     const data = await api('admin/properties?kind=' + kind);
     const cards = data.items.map((p) => {

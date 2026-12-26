@@ -475,7 +475,9 @@
   const ACTIVE = ['pending', 'new', 'confirmed', 'staying'];
   route('/orders', async ({ query }) => {
     const data = await api('orders');
-    let tab = query.t || store.get('orders_tab', 'stays');
+    const tabs = ['stays', 'requests', 'transfers'];
+    const saved = store.get('orders_tab', 'stays');
+    let tab = tabs.includes(query.t) ? query.t : tabs.includes(saved) ? saved : 'stays';
     const lists = { stays: data.stays, requests: data.requests, transfers: data.transfers };
     const box = h('div', { class: 'cards' });
     const seg = h('div', { class: 'seg sm' });
