@@ -3,6 +3,8 @@ photos, texts and the bot side (buttons, the shared phone number, the daily mess
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import re
 import time
 from datetime import datetime, timedelta
@@ -10,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import pytest
 from aiogram.methods import GetChatMenuButton, SendMessage, SetChatMenuButton
 from aiogram.types import Contact, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 
@@ -21,6 +24,7 @@ from tests.conftest import ADMIN, CLIENT, CLIENT2, make_settings
 from tests.miniapp_kit import sign_init_data
 from tests.telegram_mock import MockSession, make_bot
 from web.keys import BOT
+from web.miniapp import video
 from web.miniapp.auth import verify_init_data
 from web.miniapp.common import media_sig
 from web.miniapp.texts import EN, RU, UZ_CYRL, texts_for
@@ -256,6 +260,183 @@ async def test_photos_are_served_only_with_their_signature(app_api):
     assert (await app_api.client.get(f"/app/media/{house['id']}/0/f?s={good}")).status == 404
     assert (await app_api.client.get(f"/app/media/{house['id']}/0/t?s=forged")).status == 404
     assert (await app_api.client.get(f"/app/media/{house['id']}/5/t?s={good}")).status == 404
+
+
+# ------------------------------------------------------------------ videos
+
+IPHONE = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'IMG_0001.MOV':
+  Duration: 00:00:42.37, start: 0.000000, bitrate: 9164 kb/s
+  Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), \
+1920x1080, 8822 kb/s, 29.98 fps, 30 tbr, 600 tbn (default)
+      Side data:
+        DOVI configuration record: version: 1.0, profile: 8, level: 4, rpu flag: 1, el flag: 0, bl flag: 1
+        displaymatrix: rotation of -90.00 degrees
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 160 kb/s (default)
+  Stream #0:2[0x3](und): Data: none (mebx / 0x7862656D), 0 kb/s (default)
+"""
+PHONE_4K = """  Duration: 00:01:05.10, start: 0.000000, bitrate: 42000 kb/s
+  Stream #0:0[0x1](eng): Audio: none (apac / 0x63617061), 48000 Hz, 4.0, 512 kb/s (default)
+  Stream #0:1[0x2](eng): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 3840x2160 \
+[SAR 1:1 DAR 16:9], 41000 kb/s, 59.94 fps, 59.94 tbr, 90k tbn (default)
+  Stream #0:2[0x3](eng): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 256 kb/s
+"""
+SONG = """  Duration: 00:03:00.00, start: 0.025057, bitrate: 320 kb/s
+  Stream #0:0: Audio: mp3, 44100 Hz, stereo, fltp, 320 kb/s
+  Stream #0:1: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 600x600 [SAR 1:1 DAR 1:1], 90k tbr, \
+90k tbn (attached pic)
+"""
+
+
+def test_what_ffmpeg_says_about_phone_videos():
+    iphone = video.parse_probe(IPHONE)
+    assert iphone == video.Probe(duration=42.37, width=1080, height=1920, fps=29.98, hdr=True, audio="0:1")
+    android = video.parse_probe(PHONE_4K)  # the first audio track is one ffmpeg can't read
+    assert android is not None and (android.width, android.height, android.hdr, android.audio) == (3840, 2160, False, "0:2")
+    assert android.fps > 31 and video.parse_probe(SONG) is None  # a song with a cover picture is no video
+    assert video.parse_probe("clip.mp4: Invalid data found when processing input") is None
+
+    assert video.problem(None) == ("bad_video", {})
+    assert video.problem(iphone) is None
+    assert video.problem(video.Probe(200, 1920, 1080, 30, False, None)) == ("video_too_long", {"max": 3})
+    for seconds in (5, 30, 90, 180):
+        rate, audio, side = video.plan(seconds, True)
+        assert (rate + audio) * 1000 / 8 * seconds < video.TARGET_BYTES  # fits what Telegram gives back
+        assert side in (720, 960, 1280)
+    assert video.plan(30, True) == (3000, 96, 1280) and video.plan(180, True)[2] == 720
+
+
+async def test_video_upload_checks(app_api, monkeypatch):
+    house = await app_api.add_house()
+    path = f"admin/properties/{house['id']}/videos"
+    assert house["videos"] == [] and house["video_jobs"] == [] and house["max_videos"] == 3
+    assert (await app_api.post(CLIENT, f"{path}/start", {"size": 10})).status == 403
+    if video.ffmpeg() is None:
+        pytest.skip("no ffmpeg here")
+    assert house["video_ok"] is True
+    work = app_api.client.app[video.WORK_DIR]
+    assert (await app_api.send_video(ADMIN, house["id"], b"not a video" * 1000)).error == "bad_video"
+    assert not any(work.iterdir())  # nothing left behind
+    too_big = await app_api.post(ADMIN, f"{path}/start", {"size": video.MAX_UPLOAD + 1})
+    assert too_big.error == "video_too_big" and too_big.data["max"] == 400
+
+    # parts: in order only, never bigger than a part, and only for the admin who started the upload
+    monkeypatch.setattr(video, "CHUNK", 1000)
+    start = await app_api.ok(ADMIN, f"{path}/start", {"size": 2500})
+    assert start["chunk"] == 1000
+    part = f"{path}/part?upload={start['upload']}"
+    assert (await app_api.part(ADMIN, f"{part}&offset=0", b"a" * 1001)).error == "bad_video"  # too big a part
+    assert (await app_api.part(ADMIN, f"{part}&offset=0", b"a" * 1000)).data == {"received": 1000}
+    again = await app_api.part(ADMIN, f"{part}&offset=0", b"a" * 1000)  # the answer got lost: sent again
+    assert again.status == 409 and again.error == "upload_offset" and again.data["received"] == 1000
+    assert (await app_api.part(ADMIN, f"{part}&offset=1000", b"b" * 1000)).data == {"received": 2000}
+    assert (await app_api.part(ADMIN, f"{part}&offset=2000", b"c" * 501)).error == "bad_video"  # past the end
+    assert (await app_api.part(ADMIN, f"{part}&offset=2000", b"x")).data == {"received": 2001}
+    assert (await app_api.part(CLIENT, f"{part}&offset=2001", b"x")).status == 403
+    assert (await app_api.part(ADMIN, f"{path}/part?upload=nope&offset=0", b"x")).error == "upload_gone"
+    other = await app_api.add_house(name="Boshqa uy")
+    elsewhere = f"admin/properties/{other['id']}/videos/part?upload={start['upload']}&offset=2001"
+    assert (await app_api.part(ADMIN, elsewhere, b"x")).error == "upload_gone"
+    files = list(work.iterdir())
+    assert len(files) == 1 and files[0].read_bytes() == b"a" * 1000 + b"b" * 1000 + b"x"
+    assert (await app_api.part(ADMIN, f"{part}&offset=2001", b"x" * 499)).error == "bad_video"  # all here: no video
+    assert not any(work.iterdir())
+    assert (await app_api.part(ADMIN, f"{part}&offset=2500", b"x")).error == "upload_gone"
+
+    # an upload that stopped half-way is forgotten after a while, with its file
+    start = await app_api.ok(ADMIN, f"{path}/start", {"size": 2500})
+    await app_api.part(ADMIN, f"{path}/part?upload={start['upload']}&offset=0", b"a" * 1000)
+    assert video.busy_count(app_api.client.app, house["id"]) == 1 and any(work.iterdir())
+    monkeypatch.setattr(video, "UPLOAD_IDLE", -1)
+    assert video.busy_count(app_api.client.app, house["id"]) == 0 and not any(work.iterdir())
+    monkeypatch.setattr(video, "UPLOAD_IDLE", 900)
+
+    item = {"file": "f1", "poster": "p1", "thumb": "t1", "w": 720, "h": 1280, "dur": 12.5, "size": 900}
+    await app_api.db.update_property(house["id"], videos=[item, {**item, "file": "f2"}])
+    await app_api.ok(ADMIN, f"{path}/start", {"size": 10})  # the third one is on its way…
+    assert (await app_api.post(ADMIN, f"{path}/start", {"size": 10})).error == "too_many_videos"  # …so no fourth
+    await app_api.db.update_property(house["id"], videos=[item, {**item, "file": "f2"}, {**item, "file": "f3"}])
+    moved = await app_api.ok(ADMIN, f"{path}/order", {"order": [2, 0, 1]})
+    assert len(moved["videos"]) == 3 and moved["videos"][0]["dur"] == 12.5
+    assert [v["file"] for v in (await app_api.db.get_property(house["id"])).videos] == ["f3", "f1", "f2"]
+    assert (await app_api.post(ADMIN, f"{path}/order", {"order": [0, 0, 1]})).error == "bad_field"
+    await app_api.ok(ADMIN, f"{path}/delete", {"index": 0})
+    assert [v["file"] for v in (await app_api.db.get_property(house["id"])).videos] == ["f1", "f2"]
+    assert (await app_api.post(ADMIN, f"{path}/delete", {"index": 5})).error == "bad_field"
+
+    await app_api.db.update_property(house["id"], photos=["ph"], thumbs=["th"])
+    await app_api.open_app()
+    page = await app_api.ok(CLIENT, f"houses/{house['id']}")
+    assert page["video_count"] == 2 and [v["dur"] for v in page["videos"]] == [12.5, 12.5]
+    assert set(page["videos"][0]) == {"v", "p", "t", "dur", "w", "h"}
+    listed = await app_api.ok(CLIENT, "houses")
+    assert listed["items"][0]["video_count"] == 2 and "videos" not in listed["items"][0]
+
+
+async def test_a_video_is_squeezed_kept_in_telegram_and_served_in_parts(app_api, tmp_path, monkeypatch):
+    program = video.ffmpeg()
+    if program is None:
+        pytest.skip("no ffmpeg here")
+    clip = tmp_path / "clip.mp4"
+    made = await asyncio.create_subprocess_exec(
+        program, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
+        "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast",
+        "-c:a", "aac", "-shortest", str(clip))
+    assert await made.wait() == 0
+    house = await app_api.add_house()
+    content = clip.read_bytes()
+    step = len(content) // 3 + 1  # three parts
+    monkeypatch.setattr(video, "CHUNK", step)
+    start = await app_api.ok(ADMIN, f"admin/properties/{house['id']}/videos/start", {"size": len(content)})
+    part = f"admin/properties/{house['id']}/videos/part?upload={start['upload']}&offset="
+    assert (await app_api.part(ADMIN, part + "0", content[:step])).data == {"received": step}
+    assert (await app_api.part(ADMIN, part + str(step), content[step:2 * step])).data == {"received": 2 * step}
+    reply = await app_api.part(ADMIN, part + str(2 * step), content[2 * step:])
+    assert reply.status == 200 and reply.data["done"] is True
+    assert [job["state"] for job in reply.data["video_jobs"]] in (["queued"], ["working"])
+    resent = await app_api.part(ADMIN, part + str(2 * step), content[2 * step:])  # its answer got lost
+    assert resent.status == 200 and resent.data["done"] is True and len(resent.data["video_jobs"]) == 1
+    data = reply.data
+    for _ in range(300):
+        data = await app_api.ok(ADMIN, f"admin/properties/{house['id']}")
+        if not data["video_jobs"]:
+            break
+        await asyncio.sleep(0.1)
+    assert data["video_jobs"] == [] and len(data["videos"]) == 1
+    stored = (await app_api.db.get_property(house["id"])).videos[0]
+    assert stored["file"].startswith("doc-") and (stored["w"], stored["h"]) == (320, 240) and 1.5 < stored["dur"] < 2.5
+    assert 0 < stored["size"] < video.FILE_LIMIT
+    sent = [type(method).__name__ for method in app_api.session.requests]
+    assert "SendPhoto" in sent and "SendDocument" in sent and sent.count("DeleteMessage") >= 2
+    assert app_api.session.chat(ADMIN) == []  # the admin's chat is left clean
+    assert not any(app_api.client.app[video.WORK_DIR].iterdir())
+
+    await app_api.open_app()
+    page = await app_api.ok(CLIENT, f"houses/{house['id']}")
+    url = page["videos"][0]["v"]
+    content = bytes(range(256)) * 64
+    calls = []
+
+    async def get_file(file_id, **_):
+        calls.append(file_id)
+        return SimpleNamespace(file_path=f"documents/{file_id}.mp4")
+
+    async def download_file(file_path, destination=None, **_):
+        destination.write(content)
+
+    bot = app_api.client.app[BOT]
+    bot.get_file, bot.download_file = get_file, download_file
+    cached = app_api.client.app[video.CACHE_DIR] / (hashlib.sha256(stored["file"].encode()).hexdigest()[:40] + ".mp4")
+    cached.unlink(missing_ok=True)  # an earlier run may have left one
+    part = await app_api.client.get(url, headers={"Range": "bytes=100-199"})
+    assert part.status == 206 and await part.read() == content[100:200] and part.content_type == "video/mp4"
+    whole = await app_api.client.get(url)
+    assert whole.status == 200 and await whole.read() == content and "immutable" in whole.headers["Cache-Control"]
+    assert calls == [stored["file"]]  # fetched from Telegram once
+    assert (await app_api.client.get(url.replace("s=", "s=0"))).status == 404
+    assert (await app_api.client.get(url.replace("/v?", "/x?"))).status == 404
+    cover = await app_api.client.get(page["videos"][0]["t"])
+    assert cover.status == 200
+    cached.unlink(missing_ok=True)
 
 
 async def test_the_page_is_served_with_safe_headers(app_api):

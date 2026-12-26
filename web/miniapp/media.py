@@ -1,8 +1,9 @@
-"""House and apartment photos for the Mini App.
+"""House and apartment photos and videos for the Mini App.
 
-The photos live in Telegram (the admins' uploads are kept as Telegram file ids), so they need
-no storage of their own. This page fetches a photo from Telegram once, keeps a copy on disk
-and lets the phone cache it for a year: a new photo gets a new address.
+The photos and videos live in Telegram (the admins' uploads are kept as Telegram file ids), so they
+need no storage of their own. This page fetches a photo from Telegram once, keeps a copy on disk
+and lets the phone cache it for a year: a new photo gets a new address. Videos are kept on this
+server's own disk (video.py) and served in parts, as phones ask for them.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from aiohttp import web
 
 from bot.config import Settings
 from web.keys import BOT, DB, SETTINGS
+from web.miniapp import video
 from web.miniapp.common import media_sig
 
 logger = logging.getLogger(__name__)
@@ -92,7 +94,10 @@ async def photo(request: web.Request) -> web.StreamResponse:
     settings: Settings = request.app[SETTINGS]
     if not hmac.compare_digest(request.query.get("s", ""), media_sig(settings, prop_id, index, size, file_id)):
         raise web.HTTPNotFound()
+    return await _image(request, file_id, f"photo {prop_id}/{index}")
 
+
+async def _image(request: web.Request, file_id: str, label: str) -> web.Response:
     key = hashlib.sha256(file_id.encode()).hexdigest()[:40]
     data = _MEMORY.get(key)
     if data is None:
@@ -105,7 +110,7 @@ async def photo(request: web.Request) -> web.StreamResponse:
                 try:
                     data = await _download(request, file_id)
                 except TelegramAPIError as error:
-                    logger.warning("Cannot fetch photo %s/%s from Telegram: %s", prop_id, index, error)
+                    logger.warning("Cannot fetch %s from Telegram: %s", label, error)
                     raise web.HTTPNotFound() from None
                 try:
                     temporary = path.with_suffix(".part")
@@ -121,6 +126,35 @@ async def photo(request: web.Request) -> web.StreamResponse:
     )
 
 
+_VIDEO_PARTS = {"v": "file", "p": "poster", "t": "thumb"}
+
+
+async def video_media(request: web.Request) -> web.StreamResponse:
+    """A video («v», in parts: phones ask for ranges) or its cover («p», «t»)."""
+    try:
+        prop_id = int(request.match_info["id"])
+        index = int(request.match_info["index"])
+    except ValueError:
+        raise web.HTTPNotFound() from None
+    part = request.match_info["part"]
+    if part not in _VIDEO_PARTS:
+        raise web.HTTPNotFound()
+    prop = await request.app[DB].get_property(prop_id)
+    if prop is None or not 0 <= index < len(prop.videos):
+        raise web.HTTPNotFound()
+    file_id = prop.videos[index][_VIDEO_PARTS[part]]
+    settings: Settings = request.app[SETTINGS]
+    if not file_id or not hmac.compare_digest(
+        request.query.get("s", ""), media_sig(settings, prop_id, index, "v" + part, file_id)
+    ):
+        raise web.HTTPNotFound()
+    if part != "v":
+        return await _image(request, file_id, f"video cover {prop_id}/{index}")
+    path = await video.cached_file(request.app, request.app[BOT], file_id)
+    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 def setup(app: web.Application, settings: Settings) -> None:
     app[CACHE_DIR] = cache_dir(settings)
     app.router.add_get("/app/media/{id}/{index}/{size}", photo)
+    app.router.add_get("/app/video/{id}/{index}/{part}", video_media)

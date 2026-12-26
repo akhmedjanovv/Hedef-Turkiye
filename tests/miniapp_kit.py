@@ -71,11 +71,29 @@ class AppApi:
         response = await self.client.post(f"/app/api/{path}", json=body or {}, headers=self.headers(user_id))
         return Reply(response.status, await response.json())
 
-    async def upload(self, user_id: int, path: str, data: bytes) -> Reply:
+    async def upload(self, user_id: int, path: str, data: bytes, *, field: str = "photo",
+                     filename: str = "photo.jpg", content_type: str = "image/jpeg") -> Reply:
         form = FormData()
-        form.add_field("photo", data, filename="photo.jpg", content_type="image/jpeg")
+        form.add_field(field, data, filename=filename, content_type=content_type)
         response = await self.client.post(f"/app/api/{path}", data=form, headers=self.headers(user_id))
         return Reply(response.status, await response.json())
+
+    async def send_video(self, user_id: int, prop_id: int, data: bytes) -> Reply:
+        """A video the way the editor sends it: started, then part by part."""
+        base = f"admin/properties/{prop_id}/videos"
+        start = await self.post(user_id, f"{base}/start", {"size": len(data)})
+        if start.status != 200:
+            return start
+        upload, step, offset = start.data["upload"], start.data["chunk"], 0
+        while True:
+            reply = await self.part(user_id, f"{base}/part?upload={upload}&offset={offset}", data[offset:offset + step])
+            if reply.status != 200 or reply.data.get("done"):
+                return reply
+            offset = reply.data["received"]
+
+    async def part(self, user_id: int, path: str, data: bytes) -> Reply:
+        return await self.upload(user_id, path, data, field="chunk", filename="part.bin",
+                                 content_type="application/octet-stream")
 
     async def ok(self, user_id: int, path: str, body: Any = None) -> Any:
         reply = await (self.post(user_id, path, body) if body is not None else self.get(user_id, path))

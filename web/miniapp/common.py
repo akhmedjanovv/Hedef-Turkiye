@@ -226,6 +226,18 @@ def photo_urls(prop: Property, settings: Settings, *, first: int | None = None) 
     return result
 
 
+def video_urls(prop: Property, settings: Settings) -> list[dict[str, Any]]:
+    """Each video's addresses: the MP4 («v»), its cover («p») and a smaller cover («t»)."""
+    result = []
+    for index, item in enumerate(prop.videos):
+        urls = {
+            part: f"/app/video/{prop.id}/{index}/{part}?s={media_sig(settings, prop.id, index, 'v' + part, item[key])}"
+            for part, key in (("v", "file"), ("p", "poster"), ("t", "thumb"))
+        }
+        result.append({**urls, "dur": item["dur"], "w": item["w"], "h": item["h"]})
+    return result
+
+
 # ------------------------------------------------------------ JSON shapes
 
 
@@ -236,7 +248,7 @@ def property_json(prop: Property, ctx: Ctx, *, full: bool = False, nights: int |
         "bathrooms": prop.bathrooms, "area": prop.area, "floor": prop.floor, "layout": prop.layout,
         "amenities": list(prop.amenities), "audience": sorted(prop.audience), "deposit": prop.deposit,
         "min_months": prop.min_months, "available_from": prop.available_from, "photo_count": len(prop.photos),
-        "photos": photo_urls(prop, ctx.settings, first=None if full else 4),
+        "photos": photo_urls(prop, ctx.settings, first=None if full else 4), "video_count": len(prop.videos),
         "check_in_time": prop.check_in_time, "check_out_time": prop.check_out_time,
     }
     if nights:
@@ -244,6 +256,7 @@ def property_json(prop: Property, ctx: Ctx, *, full: bool = False, nights: int |
         data["total"] = round(prop.price * nights, 2)
     if full:
         data["description"] = localized(prop.description, ctx.lang)
+        data["videos"] = video_urls(prop, ctx.settings)
     return data
 
 

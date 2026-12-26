@@ -5,6 +5,7 @@
   const {
     S, T, P, D, h, fill, icon, img, api, upload, go, route, money, toast, busy, empty, statusChip, field, input, stepper,
     toggle, sheet, promptText, pickDates, store, haptic, openLink, confirm, alertBox, errorText, shrink, bigScreen,
+    clock, closingGuard,
   } = H;
 
   const AMENITY_ICONS = {
@@ -467,13 +468,19 @@
           h('button', { type: 'button', 'aria-label': 'delete', onclick: () => deletePhoto(i) }, icon('trash-2')),
           h('button', { type: 'button', 'aria-label': 'right', onclick: () => movePhoto(i, 1), disabled: i === current.photos.length - 1 ? true : null }, icon('arrow-right')))));
       if (current.photos.length < current.max_photos) {
-        const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
-        file.onchange = () => addPhotos(Array.from(file.files || []));
+        const file = h('input', { type: 'file', accept: current.video_ok ? 'image/*,video/*' : 'image/*', multiple: true, class: 'hidden' });
+        file.onchange = () => {
+          const files = Array.from(file.files || []);
+          const isVideo = (x) => /^video\//.test(x.type);
+          if (files.some(isVideo) && current.video_ok) addVideos(files.filter(isVideo));
+          addPhotos(files.filter((x) => !isVideo(x)));
+        };
         tiles.push(h('label', { class: 'photo add' }, file, h('div', {}, icon('image-plus', 'l'), T('a_add_photo'))));
       }
       fill(photos, ...tiles);
     };
     async function addPhotos(files) {
+      if (!files.length) return;
       for (const file of files.slice(0, current.max_photos - current.photos.length)) {
         const tile = h('div', { class: 'photo' }, h('div', { class: 'up' }, '0%'));
         photos.insertBefore(tile, photos.lastChild);
@@ -503,6 +510,136 @@
       catch (err) { toast(errorText(err), true); }
     }
     paintPhotos();
+
+    /* Videos: the phone sends the file, the server prepares it in the background (squeezes it for every
+       phone, takes a cover) and the tiles show how far it got until the video is in the list. */
+    const videos = h('div', { class: 'photos' });
+    const videoLabel = h('div', { class: 'label vlabel' });
+    const uploading = [];
+    let pollTimer = 0;
+    const busyJobs = () => (current.video_jobs || []).filter((j) => j.state !== 'failed').length;
+    const videoRoom = () => current.max_videos - current.videos.length - busyJobs() - uploading.length;
+    const takeVideos = (fresh) => { current.videos = fresh.videos; current.video_jobs = fresh.video_jobs; };
+    const paintVideos = () => {
+      const tiles = current.videos.map((v, i) => h('div', { class: 'photo vid' }, img(v.t), h('span', { class: 'dur' }, icon('play', 's'), clock(v.dur)),
+        h('div', { class: 'pa' },
+          h('button', { type: 'button', 'aria-label': 'left', onclick: () => moveVideo(i, -1), disabled: i === 0 ? true : null }, icon('arrow-left')),
+          h('button', { type: 'button', 'aria-label': 'delete', onclick: () => deleteVideo(i) }, icon('trash-2')),
+          h('button', { type: 'button', 'aria-label': 'right', onclick: () => moveVideo(i, 1), disabled: i === current.videos.length - 1 ? true : null }, icon('arrow-right')))));
+      for (const job of current.video_jobs || []) {
+        tiles.push(job.state === 'failed'
+          ? h('div', { class: 'photo vjob bad' }, h('div', { class: 'up' }, icon('circle-alert'), h('small', {}, errorText({ code: job.error, data: { max: current.max_videos } }))),
+            h('button', { class: 'x', type: 'button', 'aria-label': 'close', onclick: () => dismissVideo(job.id) }, icon('x')))
+          : h('div', { class: 'photo vjob' }, h('div', { class: 'up' }, h('div', { class: 'spinner' }),
+            h('small', {}, job.state === 'queued' ? T('a_video_wait') : T('a_video_squeeze', { n: Math.round(job.progress * 100) })))));
+      }
+      tiles.push(...uploading);
+      if (videoRoom() > 0) {
+        const file = h('input', { type: 'file', accept: 'video/*', multiple: true, class: 'hidden' });
+        file.onchange = () => addVideos(Array.from(file.files || []));
+        tiles.push(h('label', { class: 'photo add' }, file, h('div', {}, icon('video', 'l'), T('a_add_video'))));
+      }
+      fill(videos, ...tiles);
+      videoLabel.textContent = T('a_videos') + ' · ' + current.videos.length + '/' + current.max_videos;
+      clearTimeout(pollTimer);
+      if (busyJobs()) pollTimer = setTimeout(pollVideos, 2000);
+    };
+    async function pollVideos() {
+      if (!videos.isConnected) return; // the editor was left
+      const had = current.videos.length;
+      try {
+        takeVideos(await api('admin/properties/' + current.id));
+        if (current.videos.length > had) { toast(T('a_video_ready')); haptic('ok'); }
+      } catch (err) { /* the next round tries again */ }
+      if (videos.isConnected) paintVideos();
+    }
+    // How long a video is, read on the phone before uploading it (0 when the phone can't tell).
+    function videoLength(file) {
+      return new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const probe = document.createElement('video');
+        let done = false;
+        const finish = (seconds) => {
+          if (done) return;
+          done = true;
+          URL.revokeObjectURL(url);
+          resolve(seconds);
+        };
+        probe.preload = 'metadata';
+        probe.muted = true;
+        probe.onloadedmetadata = () => finish(Number.isFinite(probe.duration) ? probe.duration : 0);
+        probe.onerror = () => finish(0);
+        setTimeout(() => finish(0), 6000);
+        probe.src = url;
+      });
+    }
+    // The video goes up in parts: a part lost to a weak connection is sent again, and no request is
+    // big or long enough for a proxy on the way to cut it.
+    async function sendVideo(file, share) {
+      const base = 'admin/properties/' + current.id + '/videos';
+      const start = await api(base + '/start', { body: { size: file.size } });
+      let offset = 0;
+      let misses = 0;
+      for (;;) {
+        const end = Math.min(file.size, offset + start.chunk);
+        const from = offset;
+        let reply;
+        try {
+          reply = await upload(base + '/part?upload=' + encodeURIComponent(start.upload) + '&offset=' + from, file.slice(from, end),
+            (x) => share((from + x * (end - from)) / file.size), 'chunk');
+        } catch (err) {
+          const again = err.code === 'network' || err.status >= 500 || (err.code === 'upload_offset' && Number.isInteger(err.data.received));
+          if (!again || ++misses > 6) throw err;
+          if (err.code === 'upload_offset') offset = err.data.received;
+          else await new Promise((resolve) => setTimeout(resolve, 1500 * misses));
+          continue;
+        }
+        if (reply && reply.done) return reply;
+        if (!reply || !(reply.received > from)) { if (++misses > 6) throw new H.ApiError('server'); continue; }
+        misses = 0;
+        offset = reply.received;
+      }
+    }
+    async function addVideos(files) {
+      for (const file of files) {
+        if (videoRoom() <= 0) { toast(T('e_too_many_videos', { max: current.max_videos }), true); break; }
+        if (file.size > current.max_video_mb * 1024 * 1024) { toast(T('e_video_too_big', { max: current.max_video_mb }), true); continue; }
+        const seconds = await videoLength(file);
+        if (seconds > current.max_video_seconds + 1) { toast(T('e_video_too_long', { max: Math.round(current.max_video_seconds / 60) }), true); continue; }
+        const share = h('small', {}, '0%');
+        const tile = h('div', { class: 'photo vjob' }, h('div', { class: 'up' }, h('div', { class: 'spinner' }), share));
+        uploading.push(tile);
+        paintVideos();
+        closingGuard(true);
+        try {
+          takeVideos(await sendVideo(file, (x) => { share.textContent = Math.min(100, Math.round(x * 100)) + '%'; }));
+        } catch (err) {
+          if (err.code === 'start_bot') await alertBox(T('e_start_bot'));
+          else toast(errorText(err), true);
+        } finally {
+          uploading.splice(uploading.indexOf(tile), 1);
+          if (!uploading.length) closingGuard(false);
+          paintVideos();
+        }
+      }
+    }
+    async function moveVideo(i, step) {
+      const order = current.videos.map((_, j) => j);
+      const j = i + step;
+      [order[i], order[j]] = [order[j], order[i]];
+      try { takeVideos(await api('admin/properties/' + current.id + '/videos/order', { body: { order } })); paintVideos(); haptic('select'); }
+      catch (err) { toast(errorText(err), true); }
+    }
+    async function deleteVideo(i) {
+      if (!(await confirm(T('a_video_delete_q'), T('a_delete')))) return;
+      try { takeVideos(await api('admin/properties/' + current.id + '/videos/delete', { body: { index: i } })); paintVideos(); toast(T('a_video_deleted')); }
+      catch (err) { toast(errorText(err), true); }
+    }
+    async function dismissVideo(id) {
+      try { takeVideos(await api('admin/properties/' + current.id + '/videos/dismiss', { body: { job: id } })); paintVideos(); }
+      catch (err) { toast(errorText(err), true); }
+    }
+    if (!isNew) paintVideos();
 
     function collect() {
       desc[descLang] = descArea.value;
@@ -550,7 +687,8 @@
     const el = h('div', { class: 'page bar' },
       head(isNew ? T(hostel ? 'a_new_house' : 'a_new_apartment') : p.name, T(hostel ? 'a_kind_hostel_s' : 'a_kind_apartment_s')),
       h('div', { class: 'pad pt0' }, warnBox),
-      isNew ? h('div', { class: 'pad pt0' }, h('div', { class: 'note info' }, icon('image-plus', 's'), h('span', {}, T('a_photos_after')))) : sectionCard(T('a_photos') + ' · ' + p.photos.length + '/' + p.max_photos, photos, h('div', { class: 'hint' }, T('a_photos_hint'))),
+      isNew ? h('div', { class: 'pad pt0' }, h('div', { class: 'note info' }, icon('image-plus', 's'), h('span', {}, T('a_photos_after')))) : sectionCard(T('a_photos') + ' · ' + p.photos.length + '/' + p.max_photos, photos, h('div', { class: 'hint' }, T('a_photos_hint')),
+        p.video_ok ? [videoLabel, videos, h('div', { class: 'hint' }, T('a_videos_hint', { n: p.max_videos, m: Math.round(p.max_video_seconds / 60) }))] : null),
       sectionCard(T('a_main'),
         field(T('a_name'), name), field(T('district'), district),
         field(T('address'), address, T('a_address_private')),

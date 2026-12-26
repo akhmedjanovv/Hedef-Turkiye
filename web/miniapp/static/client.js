@@ -157,7 +157,8 @@
     return h('button', { class: 'card pc', type: 'button', onclick: opts.onclick },
       h('div', { class: 'pimg' }, cover ? img(cover.t) : h('div', { class: 'ph' }, icon(p.kind === 'hostel' ? 'house' : 'building-2', 'xl')),
         opts.badge ? h('div', { class: 'badge' }, icon('circle-check', 's'), opts.badge) : null,
-        p.photo_count > 1 ? h('div', { class: 'count' }, icon('image', 's'), p.photo_count) : null),
+        p.photo_count > 1 || p.video_count ? h('div', { class: 'count' }, p.photo_count > 1 ? [icon('image', 's'), p.photo_count] : null,
+          p.video_count ? [icon('play', 's' + (p.photo_count > 1 ? ' gap' : '')), p.video_count] : null) : null),
       h('div', { class: 'pb' }, h('div', { class: 'pn' }, p.name),
         p.district ? h('div', { class: 'pl' }, icon('map-pin'), p.district) : null,
         facts.length ? h('div', { class: 'facts' }, facts) : null,
@@ -240,7 +241,7 @@
     stats.push(h('div', { class: 'stat' }, icon('bed-double'), h('b', {}, p.beds || '—'), h('span', {}, T('stat_beds'))));
     stats.push(h('div', { class: 'stat' }, icon(p.area ? 'ruler' : 'bath'), h('b', {}, p.area ? p.area + ' m²' : (p.bathrooms || '—')), h('span', {}, T(p.area ? 'stat_area' : 'stat_baths'))));
 
-    const el = h('div', { class: 'page bar' }, gallery(p.photos),
+    const el = h('div', { class: 'page bar' }, gallery(p.photos, p.videos),
       h('div', { class: 'sheet-top' }, h('h1', {}, p.name),
         p.district ? h('div', { class: 'pl' }, icon('map-pin'), p.district, ' · ', T('exact_after')) : null,
         h('div', { class: 'tags', style: null }, h('span', { class: 'tag brand' }, icon('key-round', 's'), T('whole_house')),
@@ -536,7 +537,7 @@
     add('bedrooms', p.bedrooms);
     add('bathrooms', p.bathrooms);
     add('available_from', p.available_from ? D.full(p.available_from) : T('now_free'));
-    const el = h('div', { class: 'page bar' }, gallery(p.photos),
+    const el = h('div', { class: 'page bar' }, gallery(p.photos, p.videos),
       h('div', { class: 'sheet-top' }, h('h1', {}, p.name), p.district ? h('div', { class: 'pl' }, icon('map-pin'), p.district) : null,
         h('div', { class: 'tags mt8' }, h('span', { class: 'tag brand' }, icon('calendar-range', 's'), T('long_term')),
           p.audience.length < 3 ? p.audience.map((a) => h('span', { class: 'tag gold' }, icon(AUDIENCE_ICONS[a], 's'), T('aud_' + a))) : null)),

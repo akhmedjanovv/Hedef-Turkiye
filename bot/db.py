@@ -190,6 +190,23 @@ def _json_list(raw: str | None) -> list[str]:
     return [str(item) for item in value] if isinstance(value, list) else []
 
 
+def _json_videos(raw: str | None) -> list[dict[str, Any]]:
+    try:
+        value = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    videos = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("file"), str) and item["file"]:
+            poster = str(item.get("poster") or "")
+            videos.append({
+                "file": item["file"], "poster": poster, "thumb": str(item.get("thumb") or poster),
+                "w": int(item.get("w") or 0), "h": int(item.get("h") or 0),
+                "dur": float(item.get("dur") or 0), "size": int(item.get("size") or 0),
+            })
+    return videos
+
+
 def _amenities(raw: str | None) -> tuple[str, ...]:
     values = set((raw or "").split(","))
     return tuple(item for item in HOUSE_AMENITIES if item in values)
@@ -270,6 +287,8 @@ class Property:
     check_in_time: str = "14:00"
     check_out_time: str = "12:00"
     thumbs: list[str] = field(default_factory=list)  # smaller copies of ``photos`` for cards, same order
+    # Videos kept in Telegram: {"file", "poster", "thumb" (file ids), "w", "h", "dur", "size"}.
+    videos: list[dict[str, Any]] = field(default_factory=list)
     updated_at: str | None = None
 
     @property
@@ -316,6 +335,7 @@ class Property:
             check_in_time=row["check_in_time"] or "14:00",
             check_out_time=row["check_out_time"] or "12:00",
             thumbs=_json_list(row["thumbs"]),
+            videos=_json_videos(row["videos"]),
             updated_at=row["updated_at"],
         )
 
@@ -594,7 +614,7 @@ _PROPERTY_FIELDS = {"kind", "name", "district", "address", "description", "photo
                     "latitude", "longitude", "is_active", "sort_order", "audience",
                     "price", "min_nights", "max_guests", "bedrooms", "beds", "bathrooms", "area", "floor",
                     "layout", "amenities", "deposit", "min_months", "available_from", "is_rented",
-                    "check_in_time", "check_out_time", "thumbs"}
+                    "check_in_time", "check_out_time", "thumbs", "videos"}
 # Columns added after the first version: (table, column, definition).
 _ADDED_COLUMNS = (
     ("properties", "price", "REAL NOT NULL DEFAULT 0"),
@@ -614,6 +634,7 @@ _ADDED_COLUMNS = (
     ("properties", "check_in_time", "TEXT NOT NULL DEFAULT '14:00'"),
     ("properties", "check_out_time", "TEXT NOT NULL DEFAULT '12:00'"),
     ("properties", "thumbs", "TEXT NOT NULL DEFAULT '[]'"),
+    ("properties", "videos", "TEXT NOT NULL DEFAULT '[]'"),
     ("properties", "updated_at", "TEXT"),
     ("rooms", "is_unit", "INTEGER NOT NULL DEFAULT 0"),
     ("bookings", "source", "TEXT NOT NULL DEFAULT 'bot'"),
@@ -645,7 +666,7 @@ def _encode(fields: dict[str, Any]) -> dict[str, Any]:
     for key, value in fields.items():
         if key in ("description", "name") and isinstance(value, dict):
             value = json.dumps({k: v for k, v in value.items() if v}, ensure_ascii=False)
-        elif key in ("photos", "thumbs"):
+        elif key in ("photos", "thumbs", "videos"):
             value = json.dumps(list(value), ensure_ascii=False)
         elif key == "amenities":
             value = ",".join(item for item in HOUSE_AMENITIES if item in set(value))

@@ -32,6 +32,7 @@ from bot.services import houses
 from bot.services.miniapp import OPEN_SETTING, apply_menu_button
 from bot.services.render import display_status
 from bot.utils import normalize_phone, parse_coords, parse_time, today
+from web.miniapp import video
 from web.miniapp.common import (
     ApiError,
     Ctx,
@@ -48,6 +49,7 @@ from web.miniapp.common import (
     query_int,
     request_json,
     text,
+    video_urls,
 )
 
 logger = logging.getLogger(__name__)
@@ -278,6 +280,10 @@ def _admin_property(prop: Property, ctx: Ctx) -> dict[str, Any]:
         "deposit": prop.deposit, "min_months": prop.min_months, "available_from": prop.available_from,
         "is_rented": prop.is_rented, "check_in_time": prop.check_in_time, "check_out_time": prop.check_out_time,
         "photos": photo_urls(prop, ctx.settings), "max_photos": MAX_PHOTOS, "warnings": warnings,
+        "videos": video_urls(prop, ctx.settings),
+        "video_jobs": [job.view() for job in video.jobs_of(ctx.app, prop.id)],
+        "max_videos": video.MAX_VIDEOS, "max_video_seconds": video.MAX_SECONDS,
+        "max_video_mb": video.MAX_UPLOAD // (1024 * 1024), "video_ok": video.ffmpeg() is not None,
         "updated_at": prop.updated_at,
     }
 
@@ -635,6 +641,106 @@ async def request_action(ctx: Ctx) -> dict[str, Any]:
     return request_json(lead, ctx, prop, admin=True)
 
 
+# ----------------------------------------------------------------- videos
+
+
+@endpoint(admin=True)
+async def start_video(ctx: Ctx) -> dict[str, Any]:
+    """An admin's video goes up in parts (video.CHUNK bytes each), then is prepared in the background."""
+    prop = await _property(ctx)
+    if video.ffmpeg() is None:
+        raise ApiError(503, "no_video_tool")
+    data = await body(ctx)
+    size = number(data.get("size"), "size", minimum=1, maximum=10**12)
+    if size > video.MAX_UPLOAD:
+        raise ApiError(413, "video_too_big", max=video.MAX_UPLOAD // (1024 * 1024))
+    if len(prop.videos) + video.busy_count(ctx.app, prop.id) >= video.MAX_VIDEOS:
+        raise ApiError(409, "too_many_videos", max=video.MAX_VIDEOS)
+    upload = video.open_upload(ctx.app, prop.id, ctx.user.id, size)
+    return {"upload": upload.id, "chunk": video.CHUNK}
+
+
+@endpoint(admin=True)
+async def video_part(ctx: Ctx) -> dict[str, Any]:
+    """The next part of an upload (?upload=…&offset=…). Answers how much has arrived; after the last
+    part, the property with the video being prepared («done»)."""
+    prop = await _property(ctx)
+    upload = video.find_upload(ctx.app, ctx.request.query.get("upload", ""), prop.id, ctx.user.id)
+    if upload is None:
+        raise ApiError(404, "upload_gone")
+    offset = number(ctx.request.query.get("offset"), "offset", minimum=0, maximum=upload.size)
+    async with upload.lock:
+        if upload.done:  # the answer to the last part was lost on the way and it came again
+            fresh = await ctx.db.get_property(prop.id)
+            if fresh is None:
+                raise ApiError(404, "not_found")
+            return {**_admin_property(fresh, ctx), "done": True}
+        if offset != upload.received:  # a part was sent twice or lost: carry on from what is here
+            raise ApiError(409, "upload_offset", received=upload.received)
+        try:
+            reader = await ctx.request.multipart()
+            part = await reader.next()
+        except (ValueError, AssertionError, aiohttp.ClientError):
+            raise ApiError(400, "bad_video") from None
+        if part is None or getattr(part, "name", None) != "chunk" or not await video.take_part(upload, part):
+            raise ApiError(400, "bad_video")
+        if upload.received < upload.size:
+            return {"received": upload.received}
+        try:  # the whole video is here
+            info = await video.probe(upload.path)
+            found = video.problem(info)
+            if found:
+                raise ApiError(400, found[0], **found[1])
+            assert info is not None
+            prop = await ctx.db.get_property(prop.id)  # it may have changed while the video was uploading
+            if prop is None:
+                raise ApiError(404, "not_found")
+            if len(prop.videos) + video.busy_count(ctx.app, prop.id, skip=upload) >= video.MAX_VIDEOS:
+                raise ApiError(409, "too_many_videos", max=video.MAX_VIDEOS)
+        except BaseException:
+            video.drop_upload(ctx.app, upload)
+            raise
+        upload.done = True
+        video.start(ctx.app, db=ctx.db, bot=ctx.bot, prop_id=prop.id, user_id=ctx.user.id, source=upload.path,
+                    info=info)
+        return {**_admin_property(prop, ctx), "done": True}
+
+
+@endpoint(admin=True)
+async def order_videos(ctx: Ctx) -> dict[str, Any]:
+    prop = await _property(ctx)
+    data = await body(ctx)
+    order = data.get("order")
+    if not isinstance(order, list) or sorted(order) != list(range(len(prop.videos))):
+        raise ApiError(400, "bad_field", field="order")
+    await ctx.db.update_property(prop.id, videos=[prop.videos[i] for i in order])
+    updated = await ctx.db.get_property(prop.id)
+    assert updated is not None
+    return _admin_property(updated, ctx)
+
+
+@endpoint(admin=True)
+async def delete_video(ctx: Ctx) -> dict[str, Any]:
+    prop = await _property(ctx)
+    data = await body(ctx)
+    index = number(data.get("index"), "index", minimum=0, maximum=max(len(prop.videos) - 1, 0))
+    if index >= len(prop.videos):
+        raise ApiError(400, "bad_field", field="index")
+    await ctx.db.update_property(prop.id, videos=[v for i, v in enumerate(prop.videos) if i != index])
+    updated = await ctx.db.get_property(prop.id)
+    assert updated is not None
+    return _admin_property(updated, ctx)
+
+
+@endpoint(admin=True)
+async def dismiss_video(ctx: Ctx) -> dict[str, Any]:
+    """Takes a video that couldn't be prepared off the editor."""
+    prop = await _property(ctx)
+    data = await body(ctx)
+    video.dismiss(ctx.app, prop.id, number(data.get("job"), "job", minimum=0, maximum=10**9))
+    return _admin_property(prop, ctx)
+
+
 # --------------------------------------------------------------- settings
 
 
@@ -674,6 +780,11 @@ def setup(app: web.Application) -> None:
     app.router.add_post("/app/api/admin/properties/{id}/photos", upload_photo)
     app.router.add_post("/app/api/admin/properties/{id}/photos/order", order_photos)
     app.router.add_post("/app/api/admin/properties/{id}/photos/delete", delete_photo)
+    app.router.add_post("/app/api/admin/properties/{id}/videos/start", start_video)
+    app.router.add_post("/app/api/admin/properties/{id}/videos/part", video_part)
+    app.router.add_post("/app/api/admin/properties/{id}/videos/order", order_videos)
+    app.router.add_post("/app/api/admin/properties/{id}/videos/delete", delete_video)
+    app.router.add_post("/app/api/admin/properties/{id}/videos/dismiss", dismiss_video)
     app.router.add_post("/app/api/admin/map-link", map_link)
     app.router.add_get("/app/api/admin/requests", list_requests)
     app.router.add_post("/app/api/admin/requests/{id}", request_action)

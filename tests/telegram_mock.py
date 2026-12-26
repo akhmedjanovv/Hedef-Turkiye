@@ -35,6 +35,7 @@ from aiogram.methods import (
     GetMyDescription,
     GetMyShortDescription,
     GetWebhookInfo,
+    SendDocument,
     SendMediaGroup,
     SendMessage,
     SendPhoto,
@@ -51,6 +52,7 @@ from aiogram.types import (
     CallbackQuery,
     Chat,
     Contact,
+    Document,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Location,
@@ -240,6 +242,10 @@ class MockSession(BaseSession):
             return self._new(method.chat_id, text=method.text, markup=method.reply_markup)
         if isinstance(method, SendPhoto):
             return self._new(method.chat_id, photo=str(method.photo), text=method.caption, markup=method.reply_markup)
+        if isinstance(method, SendDocument):
+            message = self._new(method.chat_id, text=method.caption)
+            document = Document(file_id=f"doc-{message.message_id}", file_unique_id=f"u-doc-{message.message_id}")
+            return message.model_copy(update={"document": document, "text": None, "caption": method.caption})
         if isinstance(method, SendMediaGroup):
             return [self._new(method.chat_id, photo=str(item.media), text=item.caption) for item in method.media]
         if isinstance(method, (SendVenue, ForwardMessage)):

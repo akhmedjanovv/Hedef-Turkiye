@@ -124,7 +124,7 @@ const H = (() => {
     return data;
   }
 
-  function upload(path, file, onProgress) {
+  function upload(path, file, onProgress, field) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/app/api/' + path);
@@ -138,7 +138,8 @@ const H = (() => {
       };
       xhr.onerror = () => reject(new ApiError('network'));
       const form = new FormData();
-      form.append('photo', file, 'photo.jpg');
+      if (field === 'chunk') form.append('chunk', file, 'part.bin'); // a part of a video (admin.js sendVideo)
+      else form.append('photo', file, 'photo.jpg');
       xhr.send(form);
     });
   }
@@ -517,17 +518,50 @@ const H = (() => {
 
   // -------------------------------------------------------------- photos
 
-  function gallery(photos, height) {
-    if (!photos || !photos.length) return h('div', { class: 'gal' }, h('div', { class: 'ph' }, icon('image', 'xl')));
-    const track = h('div', { class: 'track' }, photos.map((p, i) => img(p.f, String(i + 1))));
-    const dots = h('div', { class: 'dots' }, photos.length > 1 ? photos.slice(0, 10).map((_, i) => h('i', { class: i ? '' : 'on' })) : null);
-    const count = h('div', { class: 'count' }, icon('image', 's'), '1/' + photos.length);
+  // 75 → «1:15» (whole seconds, as the phone's player counts them)
+  function clock(seconds) {
+    const s = Math.max(0, Math.floor(seconds || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  /* Photos, then videos. A video shows its cover with a play button; a tap puts the player in its place
+     (on the page, with the phone's own controls), and it pauses when the gallery is swiped on. */
+  function gallery(photos, videos) {
+    photos = photos || [];
+    videos = videos || [];
+    const total = photos.length + videos.length;
+    if (!total) return h('div', { class: 'gal' }, h('div', { class: 'ph' }, icon('image', 'xl')));
+    const box = h('div', { class: 'gal' });
+    let shown = 0;
+    const playerShown = () => box.classList.toggle('playing', !!slides[shown].querySelector('video'));
+    const videoSlide = (v) => {
+      const slide = h('div', { class: 'vs' });
+      const start = () => {
+        const player = h('video', { src: v.v, poster: v.p, controls: true, playsinline: true, 'webkit-playsinline': true, preload: 'auto' });
+        fill(slide, player);
+        playerShown();
+        const playing = player.play();
+        if (playing && playing.catch) playing.catch(() => { /* the phone wants another tap */ });
+      };
+      fill(slide, img(v.p), h('button', { class: 'play', type: 'button', 'aria-label': 'play', onclick: start }, icon('play', 'l')),
+        v.dur ? h('span', { class: 'dur' }, clock(v.dur)) : null);
+      return slide;
+    };
+    const slides = [...photos.map((p, i) => img(p.f, String(i + 1))), ...videos.map(videoSlide)];
+    const kind = (i) => (i < photos.length ? 'image' : 'play');
+    const track = h('div', { class: 'track' }, slides);
+    const dots = h('div', { class: 'dots' }, total > 1 ? slides.slice(0, 10).map((_, i) => h('i', { class: i ? '' : 'on' })) : null);
+    const count = h('div', { class: 'count' }, icon(kind(0), 's'), '1/' + total);
     track.addEventListener('scroll', () => {
-      const i = Math.round(track.scrollLeft / track.clientWidth);
+      const i = Math.min(total - 1, Math.max(0, Math.round(track.scrollLeft / track.clientWidth)));
+      if (i === shown) return;
+      shown = i;
       dots.querySelectorAll('i').forEach((d, j) => d.classList.toggle('on', j === Math.min(i, 9)));
-      count.lastChild.textContent = (i + 1) + '/' + photos.length;
+      fill(count, icon(kind(i), 's'), (i + 1) + '/' + total);
+      track.querySelectorAll('video').forEach((player) => { if (player.parentNode !== slides[i]) player.pause(); });
+      playerShown();
     }, { passive: true });
-    return h('div', { class: 'gal' }, track, dots, count);
+    return append(box, [track, dots, count]);
   }
 
   /* Shrink a photo on the phone before uploading (faster, and Telegram keeps up to 2560 px anyway). */
@@ -767,6 +801,6 @@ const H = (() => {
   return {
     tg, S, version, can, bigScreen, haptic, openLink, confirm, alertBox, requestContact, requestWrite, closingGuard, api, upload,
     ApiError, errorText, T, P, money, D, h, append, fill, icon, img, markImg, toast, busy, empty, statusChip, field, input, stepper,
-    toggle, sheet, promptText, pickDates, gallery, shrink, route, go, back, render, start, setLang, store, parseHash,
+    toggle, sheet, promptText, pickDates, gallery, clock, shrink, route, go, back, render, start, setLang, store, parseHash,
   };
 })();
