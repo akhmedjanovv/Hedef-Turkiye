@@ -4,7 +4,7 @@
 (() => {
   const {
     S, T, P, D, h, fill, icon, img, api, upload, go, route, money, toast, busy, empty, statusChip, field, input, stepper,
-    toggle, sheet, promptText, pickDates, store, haptic, openLink, confirm, alertBox, errorText, shrink,
+    toggle, sheet, promptText, pickDates, store, haptic, openLink, confirm, alertBox, errorText, shrink, bigScreen,
   } = H;
 
   const AMENITY_ICONS = {
@@ -286,9 +286,12 @@
 
   // ------------------------------------------------------------- calendar
 
+  // three weeks on a phone (the grid scrolls); on a wide screen as many days as fit, up to six weeks
+  const calendarDays = () => Math.max(21, Math.min(42, Math.floor(((document.documentElement.clientWidth || window.innerWidth) - 34 - 112) / 44)));
+
   route('/admin/calendar', async ({ query }) => {
     const start = D.valid(query.start) ? query.start : D.add(D.today(), -1);
-    const days = 21;
+    const days = calendarDays();
     const data = await api('admin/calendar?start=' + start + '&days=' + days);
     const navTo = (s) => go('/admin/calendar?start=' + s, { replace: true });
     const grid = h('div', { class: 'tlg' });
@@ -330,7 +333,7 @@
       bar.style.gridColumn = (D.diff(start, from) + 2) + ' / span ' + span;
       grid.append(bar);
     }
-    const el = h('div', { class: 'page' },
+    const el = h('div', { class: 'page wide' },
       head(T('atab_calendar'), D.short(start) + ' — ' + D.short(D.add(start, days - 1)),
         h('div', { class: 'row' },
           h('button', { class: 'btn soft xs auto', type: 'button', onclick: () => navTo(D.add(start, -14)) }, icon('chevron-left', 's')),
@@ -343,7 +346,7 @@
         h('span', {}, h('i', { class: 'lg staying' }), T('st_staying')), h('span', {}, h('i', { class: 'lg completed' }), T('st_completed')),
         h('span', {}, h('i', { class: 'lg closed' }), T('a_block'))),
       h('div', { class: 'pad muted small' }, T('a_calendar_hint')));
-    return { el, tab: '/admin/calendar', root: true };
+    return { el, tab: '/admin/calendar', root: true, onResize: () => { if (calendarDays() !== days) H.render(); } };
   });
 
   function newAt(p, day) {
@@ -370,7 +373,7 @@
           h('div', { class: 'warns' }, tags, p.warnings.map((w) => h('span', { class: 'tag warn' }, T('a_w_' + w))))),
         icon('chevron-right'));
     });
-    const el = h('div', { class: 'page' },
+    const el = h('div', { class: 'page list' },
       head(T('atab_houses'), null, h('button', { class: 'btn xs auto', type: 'button', onclick: () => go('/admin/property/new?kind=' + kind) }, icon('plus', 's'), T('a_add'))),
       h('div', { class: 'pad pt0' }, h('div', { class: 'seg' },
         h('button', { type: 'button', class: kind === 'hostel' ? 'on' : '', onclick: () => go('/admin/houses?kind=hostel', { replace: true }) }, icon('house', 's'), T('a_kind_hostel')),
@@ -635,6 +638,13 @@
 
   // --------------------------------------------------------------- more
 
+  // only where Telegram can open the app on the whole screen (Telegram Desktop, macOS)
+  function screenSwitch() {
+    if (!bigScreen.able()) return null;
+    return h('div', { class: 'group spaced' }, h('div', { class: 'item' }, h('div', { class: 'ii' }, icon('maximize', 's')),
+      h('div', { class: 'grow' }, toggle(bigScreen.on(), T('fullscreen'), T('fullscreen_s'), (on) => bigScreen.set(on)))));
+  }
+
   route('/admin/more', async () => {
     const item = (ic, title, sub, onclick, badge) => h('button', { class: 'item', type: 'button', onclick },
       h('div', { class: 'ii' }, icon(ic, 's')), h('div', { class: 'grow' }, h('b', {}, title), sub ? h('small', {}, sub) : null),
@@ -645,6 +655,7 @@
         item('settings', T('a_settings'), T('a_settings_s'), () => go('/admin/settings')),
         item('eye', T('a_client_view'), T('a_client_view_s'), () => go('/')),
         item('languages', T('language'), LANG_NAMES[S.lang], () => go('/more'))),
+      screenSwitch(),
       h('div', { class: 'pad muted small' }, T('a_more_hint')));
     return { el, tab: '/admin/more', root: true };
   });

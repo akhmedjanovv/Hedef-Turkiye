@@ -37,6 +37,21 @@ const H = (() => {
     } catch (e) { /* ignore */ }
   }
 
+  /* Telegram Desktop opens Mini Apps in a phone-sized window, so on a computer the app asks for the whole
+     screen (Bot API 8.0+). «More» → «Full screen» turns it off and on; the choice stays on that computer. */
+  const DESKTOPS = ['tdesktop', 'macos', 'unigram'];
+  const bigScreen = {
+    able: () => !!(tg && can('8.0') && typeof tg.requestFullscreen === 'function' && DESKTOPS.includes(tg.platform)),
+    on: () => !!(tg && tg.isFullscreen),
+    wanted() { try { return localStorage.getItem('h:fullscreen') !== '0'; } catch (e) { return true; } },
+    set(on) {
+      try { localStorage.setItem('h:fullscreen', on ? '1' : '0'); } catch (e) { /* storage off */ }
+      try { if (on) tg.requestFullscreen(); else tg.exitFullscreen(); } catch (e) { /* older apps */ }
+    },
+  };
+  // In full screen Telegram's close and menu buttons float over the top of the page: «html.fs» keeps clear of them.
+  function syncScreen() { document.documentElement.classList.toggle('fs', bigScreen.on()); }
+
   function openLink(url) {
     if (!url) return;
     if (/^https:\/\/t\.me\//.test(url) && tg && can('6.1')) { tg.openTelegramLink(url); return; }
@@ -670,9 +685,22 @@ const H = (() => {
         if (can('7.7') && tg.disableVerticalSwipes) tg.disableVerticalSwipes();
         tg.onEvent('themeChanged', theme);
         if (tg.BackButton) tg.BackButton.onClick(back);
+        if (can('8.0')) {
+          const changed = () => { syncScreen(); if (current && /\/more$/.test(parseHash().path)) render(); };
+          tg.onEvent('fullscreenChanged', changed);
+          tg.onEvent('fullscreenFailed', changed);
+          syncScreen();
+          if (bigScreen.able() && bigScreen.wanted() && !tg.isFullscreen) tg.requestFullscreen();
+        }
       } catch (e) { /* older apps */ }
     }
     window.addEventListener('hashchange', onHash);
+    // a screen that lays itself out by the window's width (the calendar) redraws when the window grows or shrinks
+    let resizing = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizing);
+      resizing = setTimeout(() => { if (current && current.onResize) current.onResize(); }, 250);
+    });
     try {
       const boot = await api('boot');
       S.boot = boot; S.texts = boot.texts; S.lang = boot.user.lang;
@@ -737,7 +765,7 @@ const H = (() => {
   };
 
   return {
-    tg, S, version, can, haptic, openLink, confirm, alertBox, requestContact, requestWrite, closingGuard, api, upload,
+    tg, S, version, can, bigScreen, haptic, openLink, confirm, alertBox, requestContact, requestWrite, closingGuard, api, upload,
     ApiError, errorText, T, P, money, D, h, append, fill, icon, img, markImg, toast, busy, empty, statusChip, field, input, stepper,
     toggle, sheet, promptText, pickDates, gallery, shrink, route, go, back, render, start, setLang, store, parseHash,
   };

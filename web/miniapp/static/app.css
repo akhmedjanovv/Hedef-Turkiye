@@ -22,6 +22,7 @@
   --radius: 18px;
   --tabs-h: 58px;
   --safe-b: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  --safe-t: 0px;
   color-scheme: light;
 }
 html[data-theme="dark"] {
@@ -84,7 +85,9 @@ img { display: block; max-width: 100%; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* page frame */
-#app { min-height: 100vh; }
+/* full screen on a computer (core.js sets «fs»): Telegram's close and menu buttons float over the top */
+html.fs { --safe-t: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)); }
+#app { min-height: 100vh; padding-top: var(--safe-t); }
 .page { padding-bottom: calc(var(--tabs-h) + var(--safe-b) + 18px); animation: fade .18s ease-out; }
 .page.bar { padding-bottom: calc(92px + var(--safe-b)); }
 .page.bare { padding-bottom: calc(24px + var(--safe-b)); }
@@ -148,6 +151,8 @@ img { display: block; max-width: 100%; }
 .item + .item::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; border-top: .5px solid var(--line); }
 .item.plain + .item.plain::before { left: 14px; }
 .group.flat { margin: 0; box-shadow: none; border: .5px solid var(--line); }
+.group.spaced { margin-top: 12px; }
+.group.mb12 { margin-bottom: 12px; }
 .item .ii { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); flex: none; }
 .item .ii.gold { background: var(--gold-soft); color: var(--gold-ink); }
 .item b { display: block; font-weight: 600; font-size: 15px; }
@@ -247,7 +252,7 @@ img { display: block; max-width: 100%; }
 .ptot span { font-size: 12px; color: var(--hint); }
 
 /* filter bar on results */
-.fbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); padding: 12px 16px; border-bottom: .5px solid var(--line); position: sticky; top: 0; z-index: 10; }
+.fbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); padding: 12px 16px; border-bottom: .5px solid var(--line); position: sticky; top: var(--safe-t); z-index: 10; }
 .fbar b { display: block; font-size: 15px; }
 .fbar span { display: block; font-size: 13px; color: var(--text2); margin-top: 1px; }
 .found { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 10px; font-size: 14px; font-weight: 650; color: var(--text2); }
@@ -371,7 +376,7 @@ select.inp { background-image: linear-gradient(45deg, transparent 50%, var(--hin
 @keyframes bfade { from { opacity: 0; } }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--card); border-radius: 22px 22px 0 0;
-  max-height: 92vh; display: flex; flex-direction: column; animation: up .24s cubic-bezier(.2, .9, .3, 1);
+  max-height: calc(92vh - var(--safe-t)); display: flex; flex-direction: column; animation: up .24s cubic-bezier(.2, .9, .3, 1);
   padding-bottom: var(--safe-b);
 }
 @keyframes up { from { transform: translateY(100%); } }
@@ -477,3 +482,39 @@ select.inp { background-image: linear-gradient(45deg, transparent 50%, var(--hin
 .html-text { font-size: 14.5px; line-height: 1.55; color: var(--text2); }
 .html-text b { color: var(--text); }
 .html-text a { font-weight: 600; }
+
+/* a mouse: a light hover on what can be clicked */
+@media (hover: hover) and (pointer: fine) {
+  button.item:hover, button.card:hover, .q:hover, button.sc:hover, .sc[role="button"]:hover, .tlg .hd[role="button"]:hover {
+    background-color: color-mix(in srgb, var(--card) 95%, var(--text));
+  }
+  .chip:not(.on):hover, .seg button:not(.on):hover, .tab:not(.on):hover { color: var(--text); }
+  .btn:hover { filter: brightness(1.06); }
+  .tlg .cell[role="button"]:hover { background: var(--brand-soft); }
+}
+
+/* computers and tablets (Telegram Desktop opens the app on the whole screen): the same screens in a centred
+   column, lists in columns, the calendar as wide as the window, sheets as dialogs */
+@media (min-width: 720px) {
+  .page { max-width: 760px; margin: 0 auto; }
+  .page.list { max-width: 1180px; }
+  .page.wide { max-width: none; }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; padding: 0 16px; }
+  .group { margin: 0 16px; }
+  .tl-card { margin: 8px 16px 0; }
+  .page.list .hero { margin: 12px 16px 0; border-radius: 24px; }
+  .page.list > .search, .page.list > .quick, .page.home > .group { max-width: 728px; margin-left: auto; margin-right: auto; }
+  .page.home > .section-title { max-width: 720px; margin-left: auto; margin-right: auto; }
+  .gal .track, .gal .ph { aspect-ratio: 3 / 2; }
+  .page.list > .pad > .seg { max-width: 520px; }
+  .photos { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .tabs { padding-left: max(0px, calc((100% - 640px) / 2)); padding-right: max(0px, calc((100% - 640px) / 2)); }
+  .bar-bottom { padding-left: max(16px, calc((100% - 760px) / 2 + 16px)); padding-right: max(16px, calc((100% - 760px) / 2 + 16px)); }
+  .sheet {
+    left: 0; right: 0; margin: 0 auto; max-width: 560px; bottom: 16px; border-radius: 22px; padding-bottom: 0;
+    max-height: calc(100vh - 32px - var(--safe-t)); box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .45);
+  }
+  .sheet .grab { visibility: hidden; }
+  .toast { margin: 0 auto; max-width: 460px; }
+  .dialog { margin: 0 auto; max-width: 420px; }
+}

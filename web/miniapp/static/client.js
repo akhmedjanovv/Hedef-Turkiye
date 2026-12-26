@@ -4,7 +4,7 @@
 (() => {
   const {
     S, T, P, D, h, fill, icon, img, api, go, route, money, toast, busy, empty, statusChip, field, input, stepper, sheet,
-    pickDates, gallery, store, haptic, openLink, confirm, requestContact, requestWrite, errorText,
+    pickDates, gallery, store, haptic, openLink, confirm, requestContact, requestWrite, errorText, toggle, bigScreen,
   } = H;
 
   const AMENITY_ICONS = {
@@ -124,7 +124,7 @@
 
   route('/', async () => {
     const s = search();
-    const el = h('div', { class: 'page' }, hero(), searchCard(s),
+    const el = h('div', { class: 'page list home' }, hero(), searchCard(s),
       h('div', { class: 'quick' },
         h('button', { class: 'q', type: 'button', onclick: () => go('/transfer') }, h('div', { class: 'qi' }, icon('plane-landing')),
           h('div', {}, h('b', {}, T('q_transfer')), h('span', {}, T('q_transfer_s')))),
@@ -199,7 +199,7 @@
       body = [empty('house', dated ? T('none_free_title') : T('no_houses_title'), dated ? T('none_free_text') : T('no_houses_text')),
         h('div', { class: 'pad' }, actions)];
     }
-    const el = h('div', { class: 'page' },
+    const el = h('div', { class: 'page list' },
       h('div', { class: 'fbar' }, h('div', { class: 'grow' }, h('b', {}, summary), h('span', { class: 'ellipsis' }, sub)), edit),
       body);
     return { el, tab: '/', parent: '/' };
@@ -495,7 +495,7 @@
       fill(box, ...items.map(orderCard));
     };
     paint();
-    const el = h('div', { class: 'page' }, h('div', { class: 'title-bar' }, h('h1', {}, T('my_orders'))),
+    const el = h('div', { class: 'page list' }, h('div', { class: 'title-bar' }, h('h1', {}, T('my_orders'))),
       h('div', { class: 'pad pt0' }, seg), box);
     return { el, tab: '/orders', root: true };
   });
@@ -510,7 +510,7 @@
     if (layout) q.set('layout', layout);
     const data = await api('apartments?' + q.toString());
     const nav = (d, l) => { const n = new URLSearchParams(); if (d) n.set('district', d); if (l) n.set('layout', l); go('/apartments?' + n.toString(), { replace: true }); };
-    const el = h('div', { class: 'page' },
+    const el = h('div', { class: 'page list' },
       h('div', { class: 'title-bar' }, h('div', {}, h('h1', {}, T('apartments_title')), h('div', { class: 'sub' }, T('apartments_sub')))),
       h('div', { class: 'pad pt0 grid12' },
         chipRow([['', T('all_districts')], ...S.boot.districts.map((d) => [d, d])], district, null, (v) => nav(v, layout)),
@@ -692,6 +692,8 @@
         h('div', { class: 'ii gold' }, icon('layout-dashboard', 's')), h('div', { class: 'grow' }, h('b', {}, T('admin_section')), h('small', {}, T('admin_section_s'))), icon('chevron-right'))) : null,
       h('div', { class: 'group' }, h('button', { class: 'item', type: 'button', onclick: langSheet },
         h('div', { class: 'ii' }, icon('languages', 's')), h('div', { class: 'grow' }, h('b', {}, T('language')), h('small', {}, names[S.lang])), icon('chevron-right'))),
+      bigScreen.able() ? h('div', { class: 'group spaced' }, h('div', { class: 'item' }, h('div', { class: 'ii' }, icon('maximize', 's')),
+        h('div', { class: 'grow' }, toggle(bigScreen.on(), T('fullscreen'), T('fullscreen_s'), (on) => bigScreen.set(on))))) : null,
       h('div', { class: 'section-title' }, h('b', {}, T('contacts'))),
       items.length ? h('div', { class: 'group' }, items) : h('div', { class: 'pad pt0 muted' }, T('no_contacts')),
       info.length ? [h('div', { class: 'section-title' }, h('b', {}, T('useful'))), h('div', { class: 'group' }, info)] : null,
