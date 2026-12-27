@@ -17,7 +17,7 @@
   // ------------------------------------------------------------ the search
 
   function search() {
-    const s = Object.assign({ district: '', audience: '', checkIn: null, checkOut: null, guests: 2 }, store.get('search', {}));
+    const s = Object.assign({ district: '', audience: '', checkIn: null, checkOut: null, guests: 2, pmin: 0, pmax: 0, rooms: 0 }, store.get('search', {}));
     if (s.checkIn && (!D.valid(s.checkIn) || s.checkIn < D.today())) { s.checkIn = null; s.checkOut = null; }
     return s;
   }
@@ -165,22 +165,120 @@
         h('div', { class: 'pr' }, priceLeft, right)));
   }
 
+  // ------------------------------------------------- filter: price and rooms
+  // The houses found for the dates are filtered on the phone: the list is short, and the sheet can say at
+  // once how many houses fit. The filter is kept with the search, so it stays when the dates change.
+  function readFilter(query, s) {
+    const from = ['pmin', 'pmax', 'rooms'].some((k) => query[k] !== undefined) ? query : s;
+    const n = (v) => { const x = parseInt(v, 10); return Number.isFinite(x) && x > 0 ? Math.min(x, 1000000) : 0; };
+    const f = { pmin: n(from.pmin), pmax: n(from.pmax), rooms: Math.min(4, n(from.rooms)) };
+    if (f.pmin && f.pmax && f.pmin > f.pmax) { f.pmin = 0; f.pmax = 0; }
+    return f;
+  }
+  function filterQuery(f) {
+    const q = new URLSearchParams();
+    if (f.pmin) q.set('pmin', f.pmin);
+    if (f.pmax) q.set('pmax', f.pmax);
+    if (f.rooms) q.set('rooms', f.rooms);
+    return q.toString();
+  }
+  const fits = (p, f) => (!f.pmin || p.price >= f.pmin) && (!f.pmax || p.price <= f.pmax) && (!f.rooms || (p.bedrooms || 0) >= f.rooms);
+  const priceText = (f) => (f.pmin && f.pmax ? money(f.pmin) + ' – ' + money(f.pmax) : f.pmin ? T('flt_from', { n: money(f.pmin) }) : T('flt_upto', { n: money(f.pmax) }));
+
+  function filterSheet(items, f, onApply) {
+    const prices = items.map((p) => p.price);
+    const lo = Math.floor(Math.min(...prices) / 5) * 5;
+    const hi = Math.max(lo + 5, Math.ceil(Math.max(...prices) / 5) * 5);
+    const clamp = (x) => Math.min(hi, Math.max(lo, x));
+    const draft = { pmin: clamp(f.pmin || lo), pmax: clamp(f.pmax || hi), rooms: f.rooms };
+    if (draft.pmin >= draft.pmax) { draft.pmin = lo; draft.pmax = hi; } // what was chosen before is out of today's range
+    const result = () => ({ pmin: draft.pmin > lo ? draft.pmin : 0, pmax: draft.pmax < hi ? draft.pmax : 0, rooms: draft.rooms });
+    const value = h('b', { class: 'fval' });
+    const BUCKETS = 18;
+    const counts = new Array(BUCKETS).fill(0);
+    for (const x of prices) counts[Math.min(BUCKETS - 1, Math.floor(((x - lo) / (hi - lo)) * BUCKETS))] += 1;
+    const top = Math.max(...counts);
+    const bars = counts.map((c) => { const bar = h('i'); bar.style.height = (c ? 18 + (82 * c) / top : 6) + '%'; return bar; });
+    const band = h('div', { class: 'band' });
+    const from = h('input', { type: 'range', min: lo, max: hi, step: 5, 'aria-label': T('flt_price') });
+    const to = h('input', { type: 'range', min: lo, max: hi, step: 5, 'aria-label': T('flt_price') });
+    from.value = draft.pmin; to.value = draft.pmax;
+    from.oninput = () => { if (+from.value > draft.pmax - 5) from.value = draft.pmax - 5; draft.pmin = +from.value; paint(); };
+    to.oninput = () => { if (+to.value < draft.pmin + 5) to.value = draft.pmin + 5; draft.pmax = +to.value; paint(); };
+    const seg = h('div', { class: 'seg rooms' });
+    const show = h('button', { class: 'btn', type: 'button', onclick: () => { ctl.close(); onApply(result()); } });
+    const clear = h('button', { class: 'btn line', type: 'button', onclick: () => {
+      draft.pmin = lo; draft.pmax = hi; draft.rooms = 0; from.value = lo; to.value = hi; paint(); haptic('select');
+    } }, T('flt_clear'));
+    function paint() {
+      value.textContent = money(draft.pmin) + ' — ' + money(draft.pmax);
+      const share = (x) => (x - lo) / (hi - lo);
+      band.style.left = 'calc(14px + (100% - 28px) * ' + share(draft.pmin) + ')';
+      band.style.right = 'calc(14px + (100% - 28px) * ' + (1 - share(draft.pmax)) + ')';
+      bars.forEach((bar, i) => {
+        const start = lo + ((hi - lo) * i) / BUCKETS;
+        bar.classList.toggle('on', start + (hi - lo) / BUCKETS > draft.pmin && start <= draft.pmax);
+      });
+      fill(seg, ...[0, 1, 2, 3, 4].map((n) => h('button', { type: 'button', class: draft.rooms === n ? 'on' : '',
+        onclick: () => { draft.rooms = n; paint(); haptic('select'); } }, n ? n + '+' : T('flt_any'))));
+      const n = items.filter((p) => fits(p, result())).length;
+      show.textContent = n ? T('flt_show', { n }) : T('flt_show_none');
+      show.disabled = !n;
+    }
+    const ctl = sheet({
+      title: T('flt_title'),
+      body: [
+        h('div', { class: 'fsec' }, h('div', { class: 'flabel' }, h('b', {}, T('flt_price_night')), h('span', {}, T('flt_price_hint'))), value,
+          h('div', { class: 'hist' }, bars),
+          h('div', { class: 'range2' }, h('div', { class: 'track' }), band, from, to),
+          h('div', { class: 'fends' }, h('span', {}, money(lo)), h('span', {}, money(hi)))),
+        h('div', { class: 'fsec' }, h('div', { class: 'flabel' }, h('b', {}, T('flt_rooms_label'))), seg),
+      ],
+      footer: h('div', { class: 'fbtns' }, clear, show),
+    });
+    paint();
+  }
+
   route('/houses', async ({ query }) => {
     const s = fromQuery(query);
+    const f = readFilter(query, s);
+    Object.assign(s, f);
     const dated = !!(s.checkIn && s.checkOut);
     saveSearch(s);
     const data = await api('houses?' + stayQuery(s));
     const summary = dated ? D.short(s.checkIn) + ' — ' + D.short(s.checkOut) + ' · ' + P(D.diff(s.checkIn, s.checkOut), 'pl_nights') : T('any_dates');
     const sub = [P(s.guests, 'pl_people'), s.district || T('all_districts'), s.audience ? T('aud_' + s.audience) : null].filter(Boolean).join(' · ');
     const edit = h('button', { class: 'btn soft xs auto', type: 'button', onclick: () => go('/') }, icon('sliders-horizontal', 's'), T('change'));
-    const list = h('div', { class: 'cards' }, data.items.map((p) => placeCard(p, {
+    const items = data.items.filter((p) => fits(p, f));
+    const filtered = !!(f.pmin || f.pmax || f.rooms);
+    const apply = (next) => {
+      Object.assign(s, { pmin: next.pmin || 0, pmax: next.pmax || 0, rooms: next.rooms || 0 });
+      saveSearch(s);
+      go('/houses?' + [stayQuery(s), filterQuery(s)].filter(Boolean).join('&'), { replace: true });
+    };
+    const openFilter = () => filterSheet(data.items, f, apply);
+    const drop = (part) => h('span', { class: 'clr', role: 'button', 'aria-label': 'clear', onclick: (e) => {
+      e.stopPropagation(); apply(Object.assign({}, f, part));
+    } }, icon('x'));
+    const chips = data.items.length > 1 || (filtered && data.items.length) ? h('div', { class: 'chips px16 fchips' },
+      h('button', { class: 'chip ico' + (filtered ? ' on' : ''), type: 'button', 'aria-label': T('flt_title'), onclick: openFilter }, icon('sliders-horizontal'),
+        filtered ? h('span', { class: 'cnt' }, (f.pmin || f.pmax ? 1 : 0) + (f.rooms ? 1 : 0)) : null),
+      h('button', { class: 'chip' + (f.pmin || f.pmax ? ' on' : ''), type: 'button', onclick: openFilter }, icon('banknote'),
+        f.pmin || f.pmax ? [priceText(f), drop({ pmin: 0, pmax: 0 })] : [T('flt_price'), icon('chevron-down', 'dd')]),
+      h('button', { class: 'chip' + (f.rooms ? ' on' : ''), type: 'button', onclick: openFilter }, icon('bed-double'),
+        f.rooms ? [T('flt_rooms_n', { n: f.rooms }), drop({ rooms: 0 })] : [T('flt_rooms'), icon('chevron-down', 'dd')])) : null;
+    const list = h('div', { class: 'cards' }, items.map((p) => placeCard(p, {
       badge: dated ? T('free') : null,
       onclick: () => go('/house/' + p.id + '?' + stayQuery(s)),
     })));
     let body;
-    if (data.items.length) {
-      body = [h('div', { class: 'found' }, h('span', {}, dated ? T('found_free', { n: data.items.length }) : T('found_all', { n: data.items.length })),
+    if (items.length) {
+      body = [h('div', { class: 'found' }, h('span', {}, dated ? T('found_free', { n: items.length }) : T('found_all', { n: items.length })),
         h('span', { class: 'muted' }, T('sorted_price'))), list];
+    } else if (data.items.length) {
+      body = [empty('sliders-horizontal', T('flt_none_title'), T('flt_none_text')),
+        h('div', { class: 'pad' }, h('div', { class: 'btns' }, h('button', { class: 'btn soft', type: 'button', onclick: openFilter }, icon('sliders-horizontal', 's'), T('flt_change')),
+          h('button', { class: 'btn line', type: 'button', onclick: () => apply({}) }, T('flt_reset'))))];
     } else {
       const actions = h('div', { class: 'btns' });
       for (const l of data.longer || []) {
@@ -202,7 +300,7 @@
     }
     const el = h('div', { class: 'page list' },
       h('div', { class: 'fbar' }, h('div', { class: 'grow' }, h('b', {}, summary), h('span', { class: 'ellipsis' }, sub)), edit),
-      body);
+      chips, body);
     return { el, tab: '/', parent: '/' };
   });
 
