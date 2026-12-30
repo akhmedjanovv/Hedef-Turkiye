@@ -25,6 +25,7 @@ from aiogram.methods import (
     AnswerCallbackQuery,
     CopyMessage,
     DeleteMessage,
+    DeleteMessages,
     DeleteWebhook,
     EditMessageMedia,
     EditMessageReplyMarkup,
@@ -268,6 +269,10 @@ class MockSession(BaseSession):
             return True
         if isinstance(method, DeleteMessage):
             self.messages.pop((method.chat_id, method.message_id), None)
+            return True
+        if isinstance(method, DeleteMessages):
+            for message_id in method.message_ids:
+                self.messages.pop((method.chat_id, message_id), None)
             return True
         return True
 

@@ -1,4 +1,5 @@
-/* Hedef Mini App — the admins' section: today, bookings, calendar, houses and apartments, requests, settings. */
+/* Hedef Mini App — the admins' section: today, bookings, calendar, houses and apartments, requests, the channel's
+   drafts, settings. */
 'use strict';
 
 (() => {
@@ -75,7 +76,7 @@
 
   route('/admin', async () => {
     const b = await api('admin/board');
-    S.adminCounts = { pending: b.pending.length, requests: b.requests_new };
+    S.adminCounts = { pending: b.pending.length, requests: b.requests_new, channel: b.channel_new || 0 };
     const free = Math.max(b.houses.listed - b.houses.busy, 0);
     const parts = [];
     if (!b.open) {
@@ -97,6 +98,10 @@
     if (b.requests_new) {
       parts.push(h('div', { class: 'pad' }, h('button', { class: 'card item', type: 'button', onclick: () => go('/admin/requests') },
         h('div', { class: 'ii gold' }, icon('building-2', 's')), h('div', { class: 'grow' }, h('b', {}, T('a_new_requests', { n: b.requests_new })), h('small', {}, T('a_new_requests_s'))), icon('chevron-right'))));
+    }
+    if (b.channel_new) {
+      parts.push(h('div', { class: 'pad' }, h('button', { class: 'card item', type: 'button', onclick: () => go('/admin/channel') },
+        h('div', { class: 'ii' }, icon('send', 's')), h('div', { class: 'grow' }, h('b', {}, T('a_ch_new', { n: b.channel_new })), h('small', {}, T('a_ch_new_s'))), icon('chevron-right'))));
     }
     const quiet = !b.pending.length && !b.arrivals.length && !b.departures.length && !b.late_arrivals.length && !b.late_departures.length;
     if (quiet) parts.push(empty('sun', T('a_quiet'), T('a_quiet_s')));
@@ -367,6 +372,7 @@
     const cards = data.items.map((p) => {
       const tags = [h('span', { class: 'tag ' + (p.listed ? 'brand' : '') }, p.listed ? T('a_listed') : T('a_hidden'))];
       if (p.kind === 'apartment' && p.is_rented) tags.push(h('span', { class: 'tag gold' }, T('a_rented')));
+      if (p.source) tags.push(h('span', { class: 'tag' }, icon('send', 's'), T('a_ch_from')));
       return h('button', { class: 'card oc', type: 'button', onclick: () => go('/admin/property/' + p.id) },
         h('div', { class: 'th' }, p.photos[0] ? img(p.photos[0].t) : icon(kind === 'hostel' ? 'house' : 'building-2', 'l')),
         h('div', { class: 'grow' }, h('b', { class: 'ellipsis' }, p.name),
@@ -687,6 +693,8 @@
     const el = h('div', { class: 'page bar' },
       head(isNew ? T(hostel ? 'a_new_house' : 'a_new_apartment') : p.name, T(hostel ? 'a_kind_hostel_s' : 'a_kind_apartment_s')),
       h('div', { class: 'pad pt0' }, warnBox),
+      p.source ? h('div', { class: 'pad pt0' }, h('div', { class: 'note info' }, icon('send', 's'), h('span', { class: 'grow' }, T('a_ch_from_note'), ' ',
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); openLink(p.source.url); } }, T('a_ch_open_post'))))) : null,
       isNew ? h('div', { class: 'pad pt0' }, h('div', { class: 'note info' }, icon('image-plus', 's'), h('span', {}, T('a_photos_after')))) : sectionCard(T('a_photos') + ' · ' + p.photos.length + '/' + p.max_photos, photos, h('div', { class: 'hint' }, T('a_photos_hint')),
         p.video_ok ? [videoLabel, videos, h('div', { class: 'hint' }, T('a_videos_hint', { n: p.max_videos, m: Math.round(p.max_video_seconds / 60) }))] : null),
       sectionCard(T('a_main'),
@@ -774,6 +782,93 @@
     return { el, tab: '/admin/more', parent: '/admin/more' };
   });
 
+  // ------------------------------------------------------------ the channel
+
+  let channelTimer = null;
+  route('/admin/channel', async () => {
+    clearTimeout(channelTimer);
+    const st = await api('admin/channel');
+    S.adminCounts.channel = st.drafts.length;
+    if (st.running) channelTimer = setTimeout(() => { if (location.hash.startsWith('#/admin/channel')) H.render(); }, 1500);
+
+    const name = input({ value: st.name ? 't.me/' + st.name : '', placeholder: T('a_ch_name_ph'), autocapitalize: 'off', spellcheck: 'false' });
+    const saveName = h('button', { class: 'btn soft sm auto', type: 'button' }, T('save'));
+    saveName.onclick = async () => {
+      busy(saveName, true);
+      try { await api('admin/channel', { body: { name: name.value } }); toast(T('a_ch_saved')); H.render(); }
+      catch (err) { busy(saveName, false); name.classList.add('err'); toast(errorText(err), true); }
+    };
+    const auto = toggle(st.auto, T('a_ch_auto'), T('a_ch_auto_s', { n: st.every }), async (on) => {
+      try { await api('admin/channel', { body: { auto: on } }); } catch (err) { toast(errorText(err), true); H.render(); }
+    });
+    const check = h('button', { class: 'btn soft', type: 'button', disabled: !st.name || st.running ? true : null }, icon('refresh-cw', 's'), T('a_ch_check'));
+    check.onclick = async () => {
+      busy(check, true);
+      try { await api('admin/channel/check', { body: {} }); H.render(); } catch (err) { busy(check, false); toast(errorText(err), true); }
+    };
+
+    let state;
+    if (st.running) {
+      state = h('div', { class: 'note info' }, h('div', { class: 'spinner' }),
+        h('span', {}, st.stage === 'importing' && st.total ? T('a_ch_importing', { done: st.done, total: st.total }) : T('a_ch_reading')));
+    } else if (!st.name) {
+      state = h('div', { class: 'note warn' }, icon('triangle-alert', 's'), h('span', {}, T('a_ch_off')));
+    } else if (st.last && !st.last.ok) {
+      state = h('div', { class: 'note bad' }, icon('circle-alert', 's'), h('span', {}, T('a_ch_last', { when: D.stamp(st.last.at) }) + ' · ' + T('a_ch_err_' + st.last.error)));
+    } else if (st.last) {
+      const done = [st.last.new ? T('a_ch_last_new', { n: st.last.new }) : null, st.last.updated ? T('a_ch_last_upd', { n: st.last.updated }) : null].filter(Boolean);
+      state = h('div', { class: 'note ok' }, icon('circle-check', 's'), h('span', {}, T('a_ch_last', { when: D.stamp(st.last.at) }) + ' · ' + (done.length ? done.join(', ') : T('a_ch_last_none'))));
+    } else {
+      state = h('div', { class: 'note' }, icon('clock', 's'), h('span', {}, T('a_ch_never')));
+    }
+
+    const priced = st.drafts.filter((p) => p.price > 0);
+    const showAll = h('button', { class: 'btn xs auto', type: 'button' }, icon('eye', 's'), T('a_ch_show_all'));
+    showAll.onclick = async () => {
+      if (!(await confirm(T('a_ch_show_all_q', { n: priced.length }), T('a_ch_show')))) return;
+      busy(showAll, true);
+      try { const r = await api('admin/channel/show', { body: {} }); toast(T('a_ch_shown', { n: r.shown })); H.render(); }
+      catch (err) { busy(showAll, false); toast(errorText(err), true); }
+    };
+
+    const card = (p) => {
+      const hostel = p.kind === 'hostel';
+      const show = h('button', { class: 'btn xs auto', type: 'button', disabled: p.price > 0 ? null : true }, icon('eye', 's'), T('a_ch_show'));
+      show.onclick = async (e) => {
+        e.stopPropagation(); busy(show, true);
+        try { await api('admin/channel/show', { body: { ids: [p.id] } }); toast(T('a_ch_shown', { n: 1 })); H.render(); }
+        catch (err) { busy(show, false); toast(errorText(err), true); }
+      };
+      const post = p.source ? h('button', { class: 'btn soft xs auto', type: 'button', onclick: (e) => { e.stopPropagation(); openLink(p.source.url); } }, icon('external-link', 's'), T('a_ch_post')) : null;
+      const del = h('button', { class: 'btn danger xs auto', type: 'button', 'aria-label': T('a_delete') }, icon('trash-2', 's'));
+      del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!(await confirm(T('a_ch_delete_q', { name: p.name }), T('a_delete')))) return;
+        try { await api('admin/properties/' + p.id + '/delete', { body: { force: true } }); toast(T('a_deleted')); H.render(); }
+        catch (err) { toast(errorText(err), true); }
+      };
+      const when = p.source && p.source.date ? ' · ' + D.short(p.source.date.slice(0, 10)) : '';
+      return h('div', { class: 'card oc top', role: 'button', tabindex: '0', onclick: () => go('/admin/property/' + p.id) },
+        h('div', { class: 'th' }, p.photos[0] ? img(p.photos[0].t) : icon(hostel ? 'house' : 'building-2', 'l')),
+        h('div', { class: 'grow' }, h('b', { class: 'ellipsis' }, p.name),
+          h('small', {}, (p.district || '—') + ' · ' + (p.price ? money(p.price) + ' / ' + T(hostel ? 'night' : 'month') : T('a_no_price')) + when),
+          h('div', { class: 'warns' }, h('span', { class: 'tag ' + (hostel ? 'brand' : 'gold') }, icon(hostel ? 'house' : 'building-2', 's'), T(hostel ? 'a_ch_kind_hostel' : 'a_ch_kind_apartment')),
+            p.warnings.map((w) => h('span', { class: 'tag warn' }, T('a_w_' + w)))),
+          h('div', { class: 'row wrap mt8' }, show, post, del)));
+    };
+
+    const el = h('div', { class: 'page list' },
+      head(T('a_ch'), st.url ? 't.me/' + st.name : T('a_ch_s'), st.url ? h('button', { class: 'btn soft xs auto', type: 'button', onclick: () => openLink(st.url) }, icon('external-link', 's'), T('a_ch_open')) : null),
+      h('div', { class: 'pad pt0 grid12' },
+        h('div', { class: 'card pad form' }, field(T('a_ch_name'), h('div', { class: 'inp-row' }, name, saveName)), auto),
+        state, st.name ? check : null),
+      h('div', { class: 'section-title' }, h('b', {}, T('a_ch_drafts') + ' · ' + st.drafts.length), priced.length ? showAll : null),
+      st.drafts.length ? h('div', { class: 'cards' }, st.drafts.map(card))
+        : empty('circle-check', T('a_ch_none'), T('a_ch_none_s')),
+      h('div', { class: 'pad muted small' }, T('a_ch_hint', { rate: st.rate })));
+    return { el, tab: '/admin/more', parent: '/admin/more' };
+  });
+
   // --------------------------------------------------------------- more
 
   // only where Telegram can open the app on the whole screen (Telegram Desktop, macOS)
@@ -790,6 +885,7 @@
     const el = h('div', { class: 'page' }, head(T('atab_more'), S.boot.brand),
       h('div', { class: 'group' },
         item('building-2', T('a_requests'), T('a_requests_s'), () => go('/admin/requests'), S.adminCounts.requests || null),
+        item('send', T('a_ch'), T('a_ch_s'), () => go('/admin/channel'), S.adminCounts.channel || null),
         item('settings', T('a_settings'), T('a_settings_s'), () => go('/admin/settings')),
         item('eye', T('a_client_view'), T('a_client_view_s'), () => go('/')),
         item('languages', T('language'), LANG_NAMES[S.lang], () => go('/more'))),

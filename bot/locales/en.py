@@ -706,6 +706,12 @@ STRINGS: dict[str, str] = {
     "digest_late_departures": "⚠️ <b>Check-out not marked: {n}</b>",
     "digest_pending": "🕓 Bookings waiting for confirmation: <b>{n}</b>",
     "digest_requests": "🏢 New apartment requests: <b>{n}</b>",
+    "adm_channel_new": (
+        "📣 <b>New posts taken from the channel: {n}</b>\n"
+        "🏠 Houses: {houses} · 🏢 Apartments: {flats}\n\n"
+        "Clients do not see them yet. Check them in the app and show them."
+    ),
+    "btn_channel_review": "📣 From the channel",
     "miniapp_welcome": "📱 Houses, apartments and transfers can now be viewed and booked in the app 👇",
     "miniapp_admin_hint": (
         "📱 <b>Mini App (test)</b>\n\n"

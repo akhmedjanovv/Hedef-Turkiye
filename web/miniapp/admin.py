@@ -88,6 +88,7 @@ async def board(ctx: Ctx) -> dict[str, Any]:
         **{key: [_short(b) for b in value] for key, value in plan.items()},
         "pending": [_short(b) for b in pending],
         "requests_new": len(new_requests),
+        "channel_new": len(await ctx.db.channel_drafts()),
         "houses": {"listed": len(listed), "busy": len(busy_today & {p.id for p in listed})},
         "open": await is_open(ctx.db),
     }
@@ -259,7 +260,7 @@ async def house_busy(ctx: Ctx) -> dict[str, Any]:
 # ------------------------------------------------------------- properties
 
 
-def _admin_property(prop: Property, ctx: Ctx) -> dict[str, Any]:
+def admin_property(prop: Property, ctx: Ctx) -> dict[str, Any]:
     warnings = []
     if prop.price <= 0:
         warnings.append("no_price")
@@ -284,8 +285,16 @@ def _admin_property(prop: Property, ctx: Ctx) -> dict[str, Any]:
         "video_jobs": [job.view() for job in video.jobs_of(ctx.app, prop.id)],
         "max_videos": video.MAX_VIDEOS, "max_video_seconds": video.MAX_SECONDS,
         "max_video_mb": video.MAX_UPLOAD // (1024 * 1024), "video_ok": video.ffmpeg() is not None,
-        "updated_at": prop.updated_at,
+        "updated_at": prop.updated_at, "source": _source(prop.source),
     }
+
+
+def _source(value: str) -> dict[str, Any] | None:
+    """The channel post the place was made from: «Hedef_Turkiye/2778» → its link."""
+    channel, _, post = value.partition("/")
+    if not channel or not post.isdigit():
+        return None
+    return {"channel": channel, "post": int(post), "url": f"https://t.me/{channel}/{post}"}
 
 
 @endpoint(admin=True)
@@ -294,7 +303,7 @@ async def list_properties(ctx: Ctx) -> dict[str, Any]:
     if kind not in ("hostel", "apartment"):
         raise ApiError(400, "bad_field", field="kind")
     props = await ctx.db.list_properties(kind, include_inactive=True)
-    return {"items": [_admin_property(p, ctx) for p in props]}
+    return {"items": [admin_property(p, ctx) for p in props]}
 
 
 async def _property(ctx: Ctx) -> Property:
@@ -310,7 +319,7 @@ async def _property(ctx: Ctx) -> Property:
 
 @endpoint(admin=True)
 async def get_property(ctx: Ctx) -> dict[str, Any]:
-    return _admin_property(await _property(ctx), ctx)
+    return admin_property(await _property(ctx), ctx)
 
 
 def _coord(value: Any, field: str, limit: float) -> float:
@@ -423,13 +432,13 @@ async def create_property(ctx: Ctx) -> dict[str, Any]:
     prop = await ctx.db.get_property(prop_id)
     assert prop is not None
     data.setdefault("min_nights", 3)
-    return _admin_property(await _save(ctx, prop, data), ctx)
+    return admin_property(await _save(ctx, prop, data), ctx)
 
 
 @endpoint(admin=True)
 async def update_property(ctx: Ctx) -> dict[str, Any]:
     prop = await _property(ctx)
-    return _admin_property(await _save(ctx, prop, await body(ctx)), ctx)
+    return admin_property(await _save(ctx, prop, await body(ctx)), ctx)
 
 
 @endpoint(admin=True)
@@ -502,7 +511,7 @@ async def upload_photo(ctx: Ctx) -> dict[str, Any]:
     await ctx.db.update_property(prop.id, photos=[*prop.photos, full], thumbs=[*_aligned_thumbs(prop), thumb])
     updated = await ctx.db.get_property(prop.id)
     assert updated is not None
-    return _admin_property(updated, ctx)
+    return admin_property(updated, ctx)
 
 
 @endpoint(admin=True)
@@ -516,7 +525,7 @@ async def order_photos(ctx: Ctx) -> dict[str, Any]:
     await ctx.db.update_property(prop.id, photos=[prop.photos[i] for i in order], thumbs=[thumbs[i] for i in order])
     updated = await ctx.db.get_property(prop.id)
     assert updated is not None
-    return _admin_property(updated, ctx)
+    return admin_property(updated, ctx)
 
 
 @endpoint(admin=True)
@@ -533,7 +542,7 @@ async def delete_photo(ctx: Ctx) -> dict[str, Any]:
     )
     updated = await ctx.db.get_property(prop.id)
     assert updated is not None
-    return _admin_property(updated, ctx)
+    return admin_property(updated, ctx)
 
 
 # -------------------------------------------------------------- map links
@@ -543,7 +552,7 @@ _PATTERNS = (
     re.compile(r"!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)"),
     re.compile(r"[?&](?:q|query|ll|destination|center|daddr|sll)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)"),
 )
-_SHORT_HOSTS = ("maps.app.goo.gl", "goo.gl", "g.co")
+_SHORT_HOSTS = ("maps.app.goo.gl", "goo.gl", "g.co", "share.google")
 
 
 def coords_from_link(raw: str) -> tuple[float, float] | None:
@@ -569,7 +578,7 @@ def coords_from_link(raw: str) -> tuple[float, float] | None:
     return None
 
 
-async def _expand(url: str) -> str | None:
+async def expand_link(url: str) -> str | None:
     """Where a short maps.app.goo.gl link points (two steps at most, Google hosts only)."""
     timeout = aiohttp.ClientTimeout(total=6)
     async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -594,7 +603,7 @@ async def map_link(ctx: Ctx) -> dict[str, Any]:
     found = coords_from_link(raw)
     if found is None and urlsplit(raw).netloc.lower() in _SHORT_HOSTS:
         try:
-            expanded = await _expand(raw)
+            expanded = await expand_link(raw)
         except (aiohttp.ClientError, TimeoutError):
             expanded = None
         found = coords_from_link(expanded) if expanded else None
@@ -674,7 +683,7 @@ async def video_part(ctx: Ctx) -> dict[str, Any]:
             fresh = await ctx.db.get_property(prop.id)
             if fresh is None:
                 raise ApiError(404, "not_found")
-            return {**_admin_property(fresh, ctx), "done": True}
+            return {**admin_property(fresh, ctx), "done": True}
         if offset != upload.received:  # a part was sent twice or lost: carry on from what is here
             raise ApiError(409, "upload_offset", received=upload.received)
         try:
@@ -703,7 +712,7 @@ async def video_part(ctx: Ctx) -> dict[str, Any]:
         upload.done = True
         video.start(ctx.app, db=ctx.db, bot=ctx.bot, prop_id=prop.id, user_id=ctx.user.id, source=upload.path,
                     info=info)
-        return {**_admin_property(prop, ctx), "done": True}
+        return {**admin_property(prop, ctx), "done": True}
 
 
 @endpoint(admin=True)
@@ -716,7 +725,7 @@ async def order_videos(ctx: Ctx) -> dict[str, Any]:
     await ctx.db.update_property(prop.id, videos=[prop.videos[i] for i in order])
     updated = await ctx.db.get_property(prop.id)
     assert updated is not None
-    return _admin_property(updated, ctx)
+    return admin_property(updated, ctx)
 
 
 @endpoint(admin=True)
@@ -729,7 +738,7 @@ async def delete_video(ctx: Ctx) -> dict[str, Any]:
     await ctx.db.update_property(prop.id, videos=[v for i, v in enumerate(prop.videos) if i != index])
     updated = await ctx.db.get_property(prop.id)
     assert updated is not None
-    return _admin_property(updated, ctx)
+    return admin_property(updated, ctx)
 
 
 @endpoint(admin=True)
@@ -738,7 +747,7 @@ async def dismiss_video(ctx: Ctx) -> dict[str, Any]:
     prop = await _property(ctx)
     data = await body(ctx)
     video.dismiss(ctx.app, prop.id, number(data.get("job"), "job", minimum=0, maximum=10**9))
-    return _admin_property(prop, ctx)
+    return admin_property(prop, ctx)
 
 
 # --------------------------------------------------------------- settings

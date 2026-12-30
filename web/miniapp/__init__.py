@@ -3,8 +3,9 @@ and videos (/app/video/...).
 
 Clients look for free houses by dates, see apartments, book, send requests, order transfers and
 follow their orders. Admins get their own section in the same app (the day's check-ins and
-check-outs, bookings, the calendar, editing houses and apartments). Until the admins open the
-app to everyone (its «Settings»), only they can use it.
+check-outs, bookings, the calendar, editing houses and apartments, the drafts made from the
+business's Telegram channel). Until the admins open the app to everyone (its «Settings»), only
+they can use it.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 from aiohttp import web
 
 from bot.config import Settings
-from web.miniapp import admin, client, media, video
+from web.miniapp import admin, channel, client, media, video
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PAGE = web.AppKey("miniapp_page", bytes)
@@ -73,3 +74,4 @@ def setup(app: web.Application, settings: Settings) -> None:
     admin.setup(app)
     media.setup(app, settings)
     video.setup(app)
+    channel.setup(app)

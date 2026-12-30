@@ -146,7 +146,7 @@
     } else {
       if (p.layout) facts.push(h('span', {}, icon('layers'), p.layout));
       if (p.area) facts.push(h('span', {}, icon('ruler'), p.area + ' m²'));
-      if (p.floor) facts.push(h('span', {}, icon('building'), T('floor_n', { n: p.floor })));
+      if (p.floor) facts.push(h('span', {}, icon('building'), p.floor === '0' ? T('floor_ground') : T('floor_n', { n: p.floor })));
     }
     const priceLeft = p.kind === 'hostel'
       ? h('div', { class: 'pper' }, h('b', {}, money(p.price)), ' / ' + T('night'), h('div', { class: 'muted' }, T('min_n', { n: P(p.min_nights, 'pl_nights') })))
@@ -631,7 +631,7 @@
     add('min_term', P(p.min_months, 'pl_months'));
     add('layout', p.layout);
     add('area', p.area ? p.area + ' m²' : null);
-    add('floor', p.floor);
+    add('floor', p.floor === '0' ? T('floor_ground') : p.floor);  // Turkish «giriş katı»
     add('bedrooms', p.bedrooms);
     add('bathrooms', p.bathrooms);
     add('available_from', p.available_from ? D.full(p.available_from) : T('now_free'));

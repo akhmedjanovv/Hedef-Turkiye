@@ -4,7 +4,8 @@ Tables: users, properties (hostels/apartments), rooms (bookable room or bed type
 of a property), bookings, transfers, transfer_prices, support_links, leads
 («what place, where, for whom» requests clients send from the 🏨 section), tickets
 (who of the admins took or answered a client's request), chat_moves (the admin
-group's new ID after Telegram turned it into a supergroup) and app_settings.
+group's new ID after Telegram turned it into a supergroup), channel_posts (posts read from the
+business's Telegram channel and the drafts made from them) and app_settings.
 
 Hostels are rented as whole houses: such a house has one «unit» room (rooms.is_unit) that its
 bookings point to, so a house is either free or taken for a night. Apartments are rented for
@@ -290,6 +291,7 @@ class Property:
     # Videos kept in Telegram: {"file", "poster", "thumb" (file ids), "w", "h", "dur", "size"}.
     videos: list[dict[str, Any]] = field(default_factory=list)
     updated_at: str | None = None
+    source: str = ""  # the channel post it was made from: «Hedef_Turkiye/2778»
 
     @property
     def has_location(self) -> bool:
@@ -337,6 +339,7 @@ class Property:
             thumbs=_json_list(row["thumbs"]),
             videos=_json_videos(row["videos"]),
             updated_at=row["updated_at"],
+            source=row["source"] or "",
         )
 
 
@@ -614,7 +617,7 @@ _PROPERTY_FIELDS = {"kind", "name", "district", "address", "description", "photo
                     "latitude", "longitude", "is_active", "sort_order", "audience",
                     "price", "min_nights", "max_guests", "bedrooms", "beds", "bathrooms", "area", "floor",
                     "layout", "amenities", "deposit", "min_months", "available_from", "is_rented",
-                    "check_in_time", "check_out_time", "thumbs", "videos"}
+                    "check_in_time", "check_out_time", "thumbs", "videos", "source"}
 # Columns added after the first version: (table, column, definition).
 _ADDED_COLUMNS = (
     ("properties", "price", "REAL NOT NULL DEFAULT 0"),
@@ -636,6 +639,8 @@ _ADDED_COLUMNS = (
     ("properties", "thumbs", "TEXT NOT NULL DEFAULT '[]'"),
     ("properties", "videos", "TEXT NOT NULL DEFAULT '[]'"),
     ("properties", "updated_at", "TEXT"),
+    ("properties", "source", "TEXT NOT NULL DEFAULT ''"),
+    ("properties", "shown_at", "TEXT"),
     ("rooms", "is_unit", "INTEGER NOT NULL DEFAULT 0"),
     ("bookings", "source", "TEXT NOT NULL DEFAULT 'bot'"),
     ("bookings", "arrived_at", "TEXT"),
@@ -736,6 +741,16 @@ class Database:
             "CREATE TABLE IF NOT EXISTS order_messages (kind TEXT NOT NULL, order_id INTEGER NOT NULL, "
             "chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, PRIMARY KEY (kind, order_id, chat_id, message_id))"
         )
+        # Posts read from the business's Telegram channel; «place» is the same for one place posted again.
+        await self._write(
+            "CREATE TABLE IF NOT EXISTS channel_posts (channel TEXT NOT NULL, post_id INTEGER NOT NULL, "
+            "posted_at TEXT, place TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, "
+            "property_id INTEGER, price REAL NOT NULL DEFAULT 0, digest TEXT NOT NULL DEFAULT '', "
+            "note TEXT NOT NULL DEFAULT '', seen_at TEXT NOT NULL DEFAULT (datetime('now')), "
+            "PRIMARY KEY (channel, post_id))"
+        )
+        await self._write("CREATE INDEX IF NOT EXISTS idx_channel_place ON channel_posts(channel, place)")
+        await self._write("CREATE INDEX IF NOT EXISTS idx_channel_property ON channel_posts(property_id)")
         await self._write("CREATE INDEX IF NOT EXISTS idx_bookings_dates ON bookings(check_in, check_out)")
         await self._write("CREATE INDEX IF NOT EXISTS idx_leads_user ON leads(user_id)")
 
@@ -893,6 +908,9 @@ class Database:
         if encoded:
             encoded["updated_at"] = _now_sql()
         await self._update("properties", property_id, encoded)
+        if encoded.get("is_active"):  # the first time clients could see it
+            await self._write("UPDATE properties SET shown_at = COALESCE(shown_at, ?) WHERE id = ?",
+                              (_now_sql(), property_id))
 
     async def delete_property(self, property_id: int) -> None:
         await self._write("UPDATE properties SET is_deleted = 1, is_active = 0 WHERE id = ?", (property_id,))
@@ -1453,6 +1471,53 @@ class Database:
             (start_utc, end_utc),
         )
         return [Booking.from_row(row) for row in rows]
+
+    # ------------------------------------------------------ the Telegram channel
+
+    async def channel_post(self, channel: str, post_id: int) -> dict[str, Any] | None:
+        row = await self._one("SELECT * FROM channel_posts WHERE channel = ? AND post_id = ?",
+                              (channel.lower(), post_id))
+        return dict(row) if row else None
+
+    async def save_channel_post(
+        self, channel: str, post_id: int, *, state: str, posted_at: str | None = None, place: str = "",
+        kind: str = "", property_id: int | None = None, price: float = 0, digest: str = "", note: str = "",
+    ) -> None:
+        """Remember a post: «new» (a draft was made), «updated», «changed» (the admins had edited the place),
+        «same», «older» (a newer post of the place came at once), «deleted» (the admins deleted the place),
+        «failed» (it could not be taken) or «skipped» (it offers nothing)."""
+        await self._write(
+            "INSERT INTO channel_posts (channel, post_id, posted_at, place, kind, state, property_id, price, digest, "
+            "note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(channel, post_id) DO UPDATE SET "
+            "posted_at = excluded.posted_at, place = excluded.place, kind = excluded.kind, state = excluded.state, "
+            "property_id = excluded.property_id, price = excluded.price, digest = excluded.digest, "
+            "note = excluded.note, seen_at = datetime('now')",
+            (channel.lower(), post_id, posted_at, place, kind, state, property_id, price, digest, note),
+        )
+
+    async def channel_place(self, channel: str, place: str) -> dict[str, Any] | None:
+        """The newest post of this place that made or updated a property, and whether that one is deleted."""
+        row = await self._one(
+            "SELECT c.*, COALESCE(p.is_deleted, 1) AS deleted FROM channel_posts c "
+            "LEFT JOIN properties p ON p.id = c.property_id "
+            "WHERE c.channel = ? AND c.place = ? AND c.property_id IS NOT NULL ORDER BY c.post_id DESC LIMIT 1",
+            (channel.lower(), place),
+        )
+        return dict(row) if row else None
+
+    async def channel_last_post(self, channel: str) -> int:
+        """The newest post of the channel read already (0: none yet)."""
+        row = await self._one("SELECT MAX(post_id) FROM channel_posts WHERE channel = ?", (channel.lower(),))
+        return int(row[0] or 0) if row else 0
+
+    async def channel_drafts(self) -> list[Property]:
+        """Places made from channel posts that the admins have not shown to clients yet, newest first
+        (one shown once and hidden later is not new any more)."""
+        rows = await self._all(
+            "SELECT * FROM properties WHERE is_deleted = 0 AND is_active = 0 AND source != '' AND shown_at IS NULL "
+            "ORDER BY id DESC"
+        )
+        return [Property.from_row(row) for row in rows]
 
     # ------------------------------------------------------------- settings
 

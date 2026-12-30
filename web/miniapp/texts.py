@@ -269,6 +269,38 @@ UZ_CYRL: dict[str, str] = {
     "a_closed_now": "Илова ҳозир фақат админларга кўринади. Синаб бўлгач, юқоридаги тугма билан очинг.",
     "a_address_app": "Илова манзили", "a_group": "Админ гуруҳи", "a_admins": "Админлар",
     "a_settings_hint": "Ботдаги админ панели ҳам ишлайверади.",
+    # admin: the Telegram channel
+    "a_ch": "Телеграм канал", "a_ch_s": "Каналдаги уй ва квартира эълонлари", "a_ch_open": "Канал",
+    "a_ch_new": "Каналдан {n} та янги эълон", "a_ch_new_s": "Текшириб, мижозларга кўрсатинг", "a_ch_from": "Каналдан",
+    "a_ch_from_note": "Бу эълон каналдан олинган.", "a_ch_open_post": "Постни очиш",
+    "a_ch_name": "Канал ҳаволаси", "a_ch_name_ph": "t.me/канал_номи", "a_ch_saved": "Канал сақланди",
+    "a_ch_auto": "Янги эълонларни ўзи олсин", "a_ch_auto_s": "Канал ҳар {n} дақиқада текширилади",
+    "a_ch_check": "Ҳозир текшириш", "a_ch_reading": "Канал ўқиляпти…", "a_ch_importing": "Эълонлар олиняпти: {done}/{total}",
+    "a_ch_off": "Канал ёзилмаган, эълонлар олинмайди.",
+    "a_ch_last": "Охирги текширув: {when}", "a_ch_last_new": "{n} та янги", "a_ch_last_upd": "{n} та янгиланди",
+    "a_ch_last_none": "янги эълон йўқ", "a_ch_kind_hostel": "Кунлик уй", "a_ch_kind_apartment": "Квартира",
+    "floor_ground": "Кириш қават",
+    "a_ch_never": "Канал ҳали текширилмаган. Бир неча дақиқада ўзи текширилади.",
+    "a_ch_err_not_found": "канал топилмади ёки у очиқ (public) эмас",
+    "a_ch_err_blocked": "Telegram саҳифани бермади, кейинроқ яна уриниб кўрилади",
+    "a_ch_err_network": "каналга уланиб бўлмади, кейинроқ яна уриниб кўрилади",
+    "a_ch_err_no_admin_chat": "расмларни сақлаш учун админ ботга /start ёзиши керак",
+    "a_ch_err_no_bot": "бот ишламаяпти",
+    "a_ch_err_busy": "Telegram кутишни сўради, қолганлари кейинги текширувда олинади", "a_ch_err_failed": "хато чиқди, кейинроқ яна уриниб кўрилади",
+    "a_ch_drafts": "Янги эълонлар", "a_ch_show_all": "Ҳаммасини кўрсатиш",
+    "a_ch_show_all_q": "{n} та эълон мижозларга кўрсатилсинми? Нархи йўқлари яширин қолади.",
+    "a_ch_show": "Кўрсатиш", "a_ch_shown": "Мижозларга кўрсатилди: {n}", "a_ch_post": "Пост",
+    "a_ch_delete_q": "«{name}» ўчирилсинми? Каналдан у қайта олинмайди.",
+    "a_ch_none": "Ҳамма эълонлар кўриб чиқилган",
+    "a_ch_none_s": "Каналга янги уй ёки квартира эълони қўйилса, шу ерда пайдо бўлади.",
+    "a_ch_hint": (
+        "«Kunlik» нархли эълонлар «Кунлик уйлар»га, ойлик («Ijara», «Oylik») эълонлар «Квартиралар»га тушади. "
+        "Лирадаги нарх долларга 1$ = {rate} TL ҳисобида ўгирилади. Бир уй қайта эълон қилинса, иккинчиси "
+        "қўшилмайди — нархи ва матни янгиланади (уларни ўзингиз ўзгартирмаган бўлсангиз). Ботни каналга "
+        "админ қилиш шарт эмас."
+    ),
+    "e_no_channel": "Аввал канал ҳаволасини ёзинг.",
+    "e_bad_channel": "Канал ҳаволаси нотўғри. Масалан: t.me/Hedef_Turkiye",
 }
 
 # Where the automatic Latin spelling is not how people write it.
@@ -526,6 +558,36 @@ RU: dict[str, str] = {
     "a_closed_now": "Сейчас приложение видят только администраторы. Проверьте его и откройте кнопкой выше.",
     "a_address_app": "Адрес приложения", "a_group": "Группа админов", "a_admins": "Администраторы",
     "a_settings_hint": "Админ-панель в боте тоже продолжает работать.",
+    "a_ch": "Телеграм-канал", "a_ch_s": "Объявления о домах и квартирах из канала", "a_ch_open": "Канал",
+    "a_ch_new": "Новых объявлений из канала: {n}", "a_ch_new_s": "Проверьте и покажите клиентам",
+    "a_ch_from": "Из канала", "a_ch_from_note": "Это объявление взято из канала.", "a_ch_open_post": "Открыть пост",
+    "a_ch_name": "Ссылка на канал", "a_ch_name_ph": "t.me/имя_канала", "a_ch_saved": "Канал сохранён",
+    "a_ch_auto": "Брать новые объявления сами", "a_ch_auto_s": "Канал проверяется каждые {n} минут",
+    "a_ch_check": "Проверить сейчас", "a_ch_reading": "Читаю канал…", "a_ch_importing": "Беру объявления: {done}/{total}",
+    "a_ch_off": "Канал не указан, объявления не берутся.",
+    "a_ch_last": "Последняя проверка: {when}", "a_ch_last_new": "новых: {n}", "a_ch_last_upd": "обновлено: {n}",
+    "a_ch_last_none": "новых объявлений нет", "a_ch_kind_hostel": "Дом посуточно", "a_ch_kind_apartment": "Квартира",
+    "floor_ground": "Входной этаж",
+    "a_ch_never": "Канал ещё не проверялся. Через несколько минут проверится сам.",
+    "a_ch_err_not_found": "канал не найден или он не публичный",
+    "a_ch_err_blocked": "Telegram не отдал страницу, попробуем позже",
+    "a_ch_err_network": "не удалось подключиться к каналу, попробуем позже",
+    "a_ch_err_no_admin_chat": "чтобы сохранить фото, админ должен написать боту /start",
+    "a_ch_err_no_bot": "бот не работает",
+    "a_ch_err_busy": "Telegram попросил подождать, остальные возьмём при следующей проверке", "a_ch_err_failed": "произошла ошибка, попробуем позже",
+    "a_ch_drafts": "Новые объявления", "a_ch_show_all": "Показать все",
+    "a_ch_show_all_q": "Показать клиентам объявления ({n})? Объявления без цены останутся скрытыми.",
+    "a_ch_show": "Показать", "a_ch_shown": "Показано клиентам: {n}", "a_ch_post": "Пост",
+    "a_ch_delete_q": "Удалить «{name}»? Из канала его больше не возьмём.",
+    "a_ch_none": "Все объявления просмотрены",
+    "a_ch_none_s": "Когда в канале появится новое объявление о доме или квартире, оно будет здесь.",
+    "a_ch_hint": (
+        "Объявления с ценой «Kunlik» (за сутки) попадают в «Дома посуточно», помесячные («Ijara», «Oylik») — "
+        "в «Квартиры». Цена в лирах переводится в доллары по курсу 1$ = {rate} TL. Если дом опубликуют снова, "
+        "второго не появится — обновятся цена и текст (если вы их не меняли). Делать бота админом канала не нужно."
+    ),
+    "e_no_channel": "Сначала укажите ссылку на канал.",
+    "e_bad_channel": "Неверная ссылка на канал. Например: t.me/Hedef_Turkiye",
 }
 
 EN: dict[str, str] = {
@@ -768,6 +830,38 @@ EN: dict[str, str] = {
     "a_closed_now": "Only admins can see the app now. Try it out, then open it with the switch above.",
     "a_address_app": "App address", "a_group": "Admin group", "a_admins": "Admins",
     "a_settings_hint": "The admin panel in the bot keeps working too.",
+    "a_ch": "Telegram channel", "a_ch_s": "House and apartment posts from the channel", "a_ch_open": "Channel",
+    "a_ch_new": "{n} new posts from the channel", "a_ch_new_s": "Check them and show them to clients",
+    "a_ch_from": "From the channel", "a_ch_from_note": "This listing was taken from the channel.",
+    "a_ch_open_post": "Open the post", "a_ch_name": "Channel link", "a_ch_name_ph": "t.me/channel_name",
+    "a_ch_saved": "Channel saved", "a_ch_auto": "Take new posts automatically",
+    "a_ch_auto_s": "The channel is checked every {n} minutes", "a_ch_check": "Check now",
+    "a_ch_reading": "Reading the channel…", "a_ch_importing": "Taking the posts: {done}/{total}",
+    "a_ch_off": "No channel is set: posts are not taken.",
+    "a_ch_last": "Last check: {when}", "a_ch_last_new": "{n} new", "a_ch_last_upd": "{n} updated",
+    "a_ch_last_none": "no new posts", "a_ch_kind_hostel": "Daily house", "a_ch_kind_apartment": "Apartment",
+    "floor_ground": "Ground floor",
+    "a_ch_never": "The channel hasn't been checked yet. It will be in a few minutes.",
+    "a_ch_err_not_found": "the channel was not found or is not public",
+    "a_ch_err_blocked": "Telegram did not give the page, trying again later",
+    "a_ch_err_network": "could not reach the channel, trying again later",
+    "a_ch_err_no_admin_chat": "to keep the photos, an admin must send /start to the bot",
+    "a_ch_err_no_bot": "the bot is not running",
+    "a_ch_err_busy": "Telegram asked to wait, the rest are taken at the next check", "a_ch_err_failed": "something went wrong, trying again later",
+    "a_ch_drafts": "New posts", "a_ch_show_all": "Show all",
+    "a_ch_show_all_q": "Show {n} listings to clients? The ones without a price stay hidden.",
+    "a_ch_show": "Show", "a_ch_shown": "Shown to clients: {n}", "a_ch_post": "Post",
+    "a_ch_delete_q": "Delete «{name}»? It won't be taken from the channel again.",
+    "a_ch_none": "All posts are checked",
+    "a_ch_none_s": "When the channel gets a new house or apartment post, it shows up here.",
+    "a_ch_hint": (
+        "Posts with a «Kunlik» (per night) price go to «Daily houses», monthly ones («Ijara», «Oylik») to "
+        "«Apartments». Prices in liras are converted at 1$ = {rate} TL. If a house is posted again, no second one "
+        "appears: its price and text are updated (unless you changed them). The bot doesn't need to be the "
+        "channel's admin."
+    ),
+    "e_no_channel": "Enter the channel's link first.",
+    "e_bad_channel": "That is not a channel link. For example: t.me/Hedef_Turkiye",
 }
 
 _TABLES: dict[str, dict[str, str]] = {

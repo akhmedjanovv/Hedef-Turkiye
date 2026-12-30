@@ -12,6 +12,8 @@ from dotenv import load_dotenv
 from bot.constants import DEFAULT_DISTRICTS, LANGS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+# The business's Telegram channel: its posts about houses and apartments become drafts in the app.
+DEFAULT_CHANNEL = "Hedef_Turkiye"
 
 
 def _ids(raw: str) -> frozenset[int]:
@@ -55,6 +57,18 @@ def _handle(raw: str) -> str:
     return value.strip("@/ ")
 
 
+def _channel(raw: str | None) -> str:
+    """CHANNEL: a link or @name; not set at all → the business's channel; «off» or «-» → none."""
+    if raw is None:
+        return DEFAULT_CHANNEL
+    value = (raw or "").strip()
+    if value.lower() in {"", "-", "0", "off", "no", "none"}:
+        return ""
+    value = re.sub(r"^(https?://)?(www\.)?(t\.me|telegram\.me)/(s/)?", "", value, flags=re.IGNORECASE)
+    value = value.strip("@/ ").split("/")[0]
+    return value if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", value) else ""
+
+
 def _base_url(raw: str, railway_domain: str) -> str:
     """WEB_BASE_URL, or the domain Railway generated for the service."""
     value = (raw or "").strip().rstrip("/")
@@ -89,6 +103,7 @@ class Settings:
     web_enabled: bool = True
     web_port: int = 8080
     web_base_url: str = ""  # e.g. https://name.up.railway.app — the /panel links point here
+    channel: str = ""  # the Telegram channel whose posts about places become drafts in the app
 
     @property
     def telegram_url(self) -> str | None:
@@ -144,4 +159,5 @@ class Settings:
             web_enabled=_bool(env("WEB_ENABLED", ""), True),
             web_port=_optional_int(env("PORT", "")) or _optional_int(env("WEB_PORT", "")) or 8080,
             web_base_url=_base_url(env("WEB_BASE_URL", ""), env("RAILWAY_PUBLIC_DOMAIN", "")),
+            channel=_channel(env("CHANNEL")),
         )

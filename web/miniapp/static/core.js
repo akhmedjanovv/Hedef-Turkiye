@@ -5,7 +5,7 @@ const H = (() => {
   const tg = (window.Telegram && window.Telegram.WebApp) || null;
   const version = document.body.dataset.v || '';
   const S = {
-    boot: null, texts: {}, lang: 'uz_latn', admin: false, adminCounts: { pending: 0, requests: 0 },
+    boot: null, texts: {}, lang: 'uz_latn', admin: false, adminCounts: { pending: 0, requests: 0, channel: 0 },
   };
 
   // ------------------------------------------------------------ Telegram
@@ -701,7 +701,8 @@ const H = (() => {
     return h('nav', { class: 'tabs' }, list.map(([path, ic, key]) => {
       let dot = null;
       if (path === '/admin/bookings' && S.adminCounts.pending) dot = h('span', { class: 'dot' }, S.adminCounts.pending);
-      if (path === '/admin/more' && S.adminCounts.requests) dot = h('span', { class: 'dot' }, S.adminCounts.requests);
+      const more = (S.adminCounts.requests || 0) + (S.adminCounts.channel || 0);
+      if (path === '/admin/more' && more) dot = h('span', { class: 'dot' }, more);
       return h('button', { class: 'tab' + (path === active ? ' on' : ''), type: 'button',
         onclick: () => { haptic('select'); if (path === active) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } stack.length = 0; go(path); } },
       icon(ic), h('span', {}, T(key)), dot);
