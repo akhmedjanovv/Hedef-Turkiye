@@ -1,6 +1,22 @@
 {# Form fields and small pieces shared by all sections. Import with:
    {% import "macros.html" as m with context %} #}
 
+{# «Install the app»: stays hidden until static/app.js sees how this phone or browser installs apps. #}
+{% macro install_banner(cls="") %}
+<aside class="install card {{ cls }}" data-install hidden>
+  <img src="/static/icons/icon-192.png" alt="" width="44" height="44">
+  <div class="install-text">
+    <b data-install-title="{{ _('Иловани компьютерга ўрнатинг') }}">{{ _("Иловани телефонга ўрнатинг") }}</b>
+    <p class="small muted" data-install-for="prompt" hidden>{{ _("Ҳисоб-китоб экранда алоҳида илова бўлиб туради ва бир босишда очилади.") }}</p>
+    {# The menu item is written as the phone shows it (static/app.js picks Russian or Turkish by the phone's language). #}
+    <p class="small muted" data-install-for="ios" hidden>{{ _("Safari'да") }} {{ icon('share', 'icon icon-inline') }} {{ _("«Улашиш» тугмасини босинг (у «⋯» менюсида ҳам бўлиши мумкин), кейин") }} «<span data-a2hs>Add to Home Screen</span>»{{ _("ни танланг.") }}</p>
+    <p class="small muted" data-install-for="browser" hidden>{{ _("Ўрнатиш учун шу саҳифани Safari (iPhone) ёки Chrome'да (Android) очинг.") }}</p>
+  </div>
+  <button class="btn btn-primary" type="button" data-install-button hidden>{{ _("Ўрнатиш") }}</button>
+  <button class="install-close" type="button" data-install-close aria-label="{{ _('Ёпиш') }}">{{ icon('close') }}</button>
+</aside>
+{% endmacro %}
+
 {% macro csrf_input() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 
 {% macro error(form, name) %}

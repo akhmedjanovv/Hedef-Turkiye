@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import pytest_asyncio
 
+from bot.callbacks import AppLoginCB
 from bot.i18n import CHOOSE_LANG_TEXT, t
 from tests.conftest import _DISPATCHER, ADMIN, CLIENT, _telegram, make_settings
+from web import cloudflare
 from web.app import prepare_store
-from web.auth import peek_login_token, start_session
+from web.auth import (
+    app_login_of,
+    app_login_state,
+    create_app_login,
+    finish_app_login,
+    peek_login_token,
+    start_session,
+)
 from web.store import Store
 
 UZ = "uz_cyrl"
@@ -101,3 +110,46 @@ async def test_panel_says_what_is_missing(seeded_db, tmp_path):
         _DISPATCHER.workflow_data.pop("store", None)
         tg.close()
         await store.close()
+
+
+async def test_the_app_signs_in_once_the_bot_confirms(platform):
+    tg, store = platform
+    code, secret = await create_app_login(store, "iPhone · Safari")
+    await tg.send(ADMIN, f"/start in_{code}")  # the app's «Telegram орқали кириш» button
+    question = tg.session.last(ADMIN)
+    assert question.text.startswith("💼") and "iPhone · Safari" in question.text
+    assert [button.text for button in question.buttons()] == [t(UZ, "btn_app_login_yes"), t(UZ, "btn_app_login_no")]
+
+    await tg.press(ADMIN, text=t(UZ, "btn_app_login_yes"))
+    assert tg.session.last(ADMIN).text == t(UZ, "panel_app_done")
+    assert tg.session.last(ADMIN).buttons() == []
+    user, _ = await finish_app_login(store, secret)
+    assert user.telegram_id == ADMIN and user.is_admin
+
+    await tg.press_raw(ADMIN, AppLoginCB(act="yes", code=code).pack(), tg.session.last(ADMIN))  # the old button
+    assert tg.session.last(ADMIN).text == t(UZ, "panel_app_gone")
+
+
+async def test_strangers_and_old_codes_cannot_confirm(platform):
+    tg, store = platform
+    code, secret = await create_app_login(store, "Android · Chrome")
+    await tg.send(CLIENT, f"/start in_{code}")
+    assert tg.session.last(CLIENT).text == t(UZ, "panel_no_access", id=CLIENT)
+    await tg.press_raw(CLIENT, AppLoginCB(act="yes", code=code).pack())  # a made-up button press
+    assert app_login_state(await app_login_of(store, secret)) == "waiting"
+
+    await tg.send(ADMIN, "/start in_nosuchcode")
+    assert tg.session.last(ADMIN).text == t(UZ, "panel_app_gone")
+
+    await tg.send(ADMIN, f"/start in_{code}")
+    await tg.press(ADMIN, text=t(UZ, "btn_app_login_no"))
+    assert tg.session.last(ADMIN).text == t(UZ, "panel_app_refused")
+    assert await finish_app_login(store, secret) is None
+
+
+async def test_links_point_at_the_cloudflare_address_once_it_works(platform):
+    tg, store = platform
+    await store.set_setting(cloudflare.URL_SETTING, "https://hisob.hedef-global-group.workers.dev")
+    await tg.send(ADMIN, "/panel")
+    [button] = tg.session.last(ADMIN).buttons()
+    assert button.url.startswith("https://hisob.hedef-global-group.workers.dev/login/")

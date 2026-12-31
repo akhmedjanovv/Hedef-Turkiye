@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Интернет йўқ") }}{% endblock %}
+{% block content %}
+<section class="login-card card" data-offline>
+  <span class="offline-mark">{{ icon('wifi-off') }}</span>
+  <h1>{{ _("Интернет йўқ") }}</h1>
+  <p class="muted">{{ _("Саҳифани очиб бўлмади. Интернет қайтгач, ўзи янгиланади.") }}</p>
+  <button class="btn btn-primary btn-wide" type="button" data-reload>{{ _("Қайта уриниш") }}</button>
+  <button class="btn btn-light btn-wide" type="button" data-back>{{ _("Орқага") }}</button>
+</section>
+{% endblock %}

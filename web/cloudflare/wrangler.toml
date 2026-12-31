@@ -1,0 +1,9 @@
+# The server uploads worker.js by itself when CLOUDFLARE_API_TOKEN is set (see README).
+# By hand instead: write the platform's address below and run «npx wrangler deploy» in this folder.
+name = "hisob"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+workers_dev = true
+
+[vars]
+ORIGIN = "https://YOUR-SERVICE.up.railway.app"

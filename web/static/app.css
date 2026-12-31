@@ -49,7 +49,9 @@ button { font: inherit; }
 .topbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  height: 60px; padding: 0 20px;
+  /* In the installed app on an iPhone the page starts under the status bar: the bar grows by it. */
+  height: calc(60px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
   background: var(--ink); color: #fff;
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: #fff; text-decoration: none; }
@@ -70,12 +72,13 @@ button { font: inherit; }
 }
 .icon-btn:hover { background: rgba(255, 255, 255, .1); }
 
-.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: calc(100vh - 60px); }
+.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: calc(100vh - 60px - env(safe-area-inset-top)); }
 .shell-public { grid-template-columns: minmax(0, 1fr); }
 .sidebar {
-  position: sticky; top: 60px; align-self: start;
+  position: sticky; top: calc(60px + env(safe-area-inset-top)); align-self: start;
   display: flex; flex-direction: column; gap: 2px;
-  height: calc(100vh - 60px); padding: 16px 12px; overflow-y: auto;
+  height: calc(100vh - 60px - env(safe-area-inset-top)); padding: 16px 12px max(16px, env(safe-area-inset-bottom));
+  overflow-y: auto;
   background: var(--card); border-right: 1px solid var(--line);
 }
 .nav-link {
@@ -85,7 +88,7 @@ button { font: inherit; }
 }
 .nav-link:hover { background: var(--bg); }
 .nav-link.active { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
-.main { width: 100%; max-width: 1200px; padding: 24px 28px 56px; }
+.main { width: 100%; max-width: 1200px; padding: 24px 28px calc(56px + env(safe-area-inset-bottom)); }
 
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .page-head .sub { margin: 4px 0 0; color: var(--muted); }
@@ -218,23 +221,63 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); outline:
 /* ----- sign-in & errors ----- */
 .login-card, .error-card { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 440px; margin: 8vh auto 0; text-align: center; }
 .login-card img { border-radius: 16px; }
+.login-card p { margin: 0; }
+.login-form { width: 100%; margin: 4px 0 0; }
+.login-more { width: 100%; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
+.login-more summary { text-align: center; font-size: 14px; }
+.login-more p { margin-top: 8px; }
+.steps { margin: 0; padding-left: 22px; text-align: left; }
+.steps li { margin: 4px 0; }
+.wait-status { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.spinner { width: 14px; height: 14px; flex-shrink: 0; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.offline-mark { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 16px; background: var(--brand-soft); color: var(--brand-dark); }
+.offline-mark .icon { width: 30px; height: 30px; }
+
+.app-address { display: flex; align-items: center; gap: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.app-address .icon { color: var(--brand-dark); }
+
+/* ----- «install the app» ----- */
+.install { position: relative; display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 0 16px; padding: 12px 48px 12px 14px; }
+.install-center { max-width: 440px; margin: 8vh auto 0; }
+.install:not([hidden]) + .login-card { margin-top: 16px; }
+.install > img { border-radius: 10px; flex-shrink: 0; }
+.install-text { flex: 1; min-width: 0; }
+.install-text b { color: var(--ink); }
+.install-text p { margin: 2px 0 0; }
+.icon-inline { width: 16px; height: 16px; vertical-align: -3px; }
+.install-close { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; }
+.install-close:hover { background: var(--bg); color: var(--ink); }
+@media (max-width: 600px) {
+  .install { flex-wrap: wrap; }
+  .install .install-text { flex: 1 1 calc(100% - 56px); }
+  .install-center { margin-top: 0; }
+  .install [data-install-button] { order: 3; flex: 1 1 100%; }
+}
+/* The installed app: no grey flash on taps, the page does not bounce past the top bar. */
+@media (display-mode: standalone) {
+  a, button { -webkit-tap-highlight-color: transparent; }
+  html, body { overscroll-behavior-y: none; }
+}
 .error-code { margin: 0; color: var(--brand); font-size: 44px; font-weight: 800; }
 
 @media (max-width: 900px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
-    top: 60px; z-index: 15; flex-direction: row; gap: 4px;
-    height: auto; padding: 8px 12px; overflow-x: auto;
+    top: calc(60px + env(safe-area-inset-top)); z-index: 15; flex-direction: row; gap: 4px;
+    height: auto; padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    overflow-x: auto;
     border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none;
   }
   .sidebar::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
   .nav-link { flex-shrink: 0; min-height: 40px; padding: 8px 12px; gap: 8px; }
-  .main { padding: 18px 16px 48px; }
+  .main { padding: 18px max(16px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .who { display: none; }
   .grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .topbar { padding: 0 12px; }
+  .topbar { padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left)); }
   h1 { font-size: 21px; }
   .card { padding: 16px; }
   .table-wrap { margin: 0 -16px; padding: 0 16px; }

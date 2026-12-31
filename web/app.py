@@ -9,12 +9,20 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from bot.config import Settings
-from web import miniapp
+from web import cloudflare, miniapp, pwa
 from web.auth import (
+    APP_LOGIN_COOKIE,
+    APP_LOGIN_PREFIX,
+    LOGIN_TTL,
     SESSION_COOKIE,
     SESSION_TTL,
+    app_login_of,
+    app_login_state,
+    create_app_login,
     csrf_ok,
+    describe_device,
     end_session,
+    finish_app_login,
     load_session,
     peek_login_token,
     set_script,
@@ -36,6 +44,7 @@ CSP = (
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
 )
 _PUBLIC_PREFIXES = ("/static/", "/login")
+_PUBLIC_PATHS = {"/health", *pwa.PUBLIC_PATHS}  # the installed app reads these before anyone signs in
 _ERROR_TEXTS = {
     403: ("Рухсат йўқ", "Бу саҳифа фақат админлар учун ёки сессия эскирган."),
     404: ("Саҳифа топилмади", "Ҳавола нотўғри ёки ёзув ўчирилган."),
@@ -110,9 +119,10 @@ def _same_origin(request: web.Request) -> bool:
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
     # The Mini App checks Telegram's signature on each call instead of a session cookie.
-    if request.path == "/health" or request.path.startswith(_PUBLIC_PREFIXES) or is_miniapp_path(request.path):
+    if request.path in _PUBLIC_PATHS or request.path.startswith(_PUBLIC_PREFIXES) or is_miniapp_path(request.path):
         return await handler(request)
-    session = await load_session(request.app[STORE], request.cookies.get(SESSION_COOKIE))
+    token = request.cookies.get(SESSION_COOKIE)
+    session = await load_session(request.app[STORE], token)
     if session is None:
         if request.method in ("GET", "HEAD"):
             raise web.HTTPFound("/login")
@@ -122,7 +132,17 @@ async def auth_middleware(request: web.Request, handler):
         data = await request.post()
         if not _same_origin(request) or not csrf_ok(session, data.get("csrf")):
             raise web.HTTPForbidden(text="bad csrf")
-    return await handler(request)
+    if not session.renewed or token is None:
+        return await handler(request)
+    # The session was pushed forward: the cookie too, so someone who opens the app every week
+    # never has to sign in again (the browser would drop a cookie 30 days after the sign-in).
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        _set_session_cookie(exc, token, request.app[SETTINGS])
+        raise
+    _set_session_cookie(response, token, request.app[SETTINGS])
+    return response
 
 
 # ------------------------------------------------------------------ pages
@@ -134,6 +154,13 @@ async def health(request: web.Request) -> web.Response:
 
 def _cookie_secure(settings: Settings) -> bool:
     return settings.web_base_url.startswith("https://")
+
+
+def _set_session_cookie(response: web.StreamResponse, token: str, settings: Settings) -> None:
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=int(SESSION_TTL.total_seconds()), path="/",
+        httponly=True, samesite="Lax", secure=_cookie_secure(settings),
+    )
 
 
 async def login_page(request: web.Request) -> web.Response:
@@ -171,11 +198,68 @@ async def login_submit(request: web.Request) -> web.Response:
         return await _bad_link(request)
     _, session_token = result
     response = web.HTTPFound("/")
+    _set_session_cookie(response, session_token, request.app[SETTINGS])
+    raise response
+
+
+# ------------------------------------------- signing in inside the installed app
+
+
+async def _login_error(request: web.Request, error: str, status: int = 200) -> web.Response:
+    response = await render(request, "login.html", {"error": error, "bot_username": request.app[BOT_USERNAME]},
+                            status=status)
+    response.del_cookie(APP_LOGIN_COOKIE, path="/login")
+    return response
+
+
+async def app_login_start(request: web.Request) -> web.Response:
+    """«Telegram орқали кириш»: a sign-in that waits for the bot; the browser keeps its secret in a cookie."""
+    if not _same_origin(request):
+        raise web.HTTPForbidden(text="bad origin")
+    if not request.app[BOT_USERNAME]:
+        return await _login_error(request, "Бот ҳозир ишламаяпти. Бир оздан кейин уриниб кўринг.", 503)
+    created = await create_app_login(request.app[STORE], describe_device(request.headers.get("User-Agent", "")))
+    if created is None:
+        return await _login_error(request, "Ҳозир кириш сўровлари жуда кўп. Бир неча дақиқадан кейин уриниб кўринг.",
+                                  429)
+    _, secret = created
+    response = web.HTTPFound("/login/wait")
     response.set_cookie(
-        SESSION_COOKIE, session_token, max_age=int(SESSION_TTL.total_seconds()), path="/",
+        APP_LOGIN_COOKIE, secret, max_age=int(LOGIN_TTL.total_seconds()), path="/login",
         httponly=True, samesite="Lax", secure=_cookie_secure(request.app[SETTINGS]),
     )
     raise response
+
+
+async def app_login_wait(request: web.Request) -> web.Response:
+    """The page that waits for the bot. Once someone confirmed there, opening it signs this browser in."""
+    store = request.app[STORE]
+    secret = request.cookies.get(APP_LOGIN_COOKIE)
+    login = await app_login_of(store, secret)
+    state = app_login_state(login)
+    if state == "approved":
+        result = await finish_app_login(store, secret)
+        if result is not None:
+            response = web.HTTPFound("/")
+            _set_session_cookie(response, result[1], request.app[SETTINGS])
+            response.del_cookie(APP_LOGIN_COOKIE, path="/login")
+            raise response
+        state = "gone"
+    bot = request.app[BOT_USERNAME]
+    if state == "gone" or login is None or not bot:
+        return await _login_error(request, "Кириш сўрови эскирган ёки бекор қилинган. Қайтадан бошланг.")
+    start = f"{APP_LOGIN_PREFIX}{login.code}"
+    return await render(request, "login_wait.html", {
+        "bot_link": f"https://t.me/{bot}?start={start}",
+        "tg_link": f"tg://resolve?domain={bot}&start={start}",
+        "minutes": int(LOGIN_TTL.total_seconds() // 60),
+    })
+
+
+async def app_login_poll(request: web.Request) -> web.Response:
+    """The waiting page asks every few seconds: has the bot confirmed yet?"""
+    login = await app_login_of(request.app[STORE], request.cookies.get(APP_LOGIN_COOKIE))
+    return web.json_response({"state": app_login_state(login)})
 
 
 async def logout(request: web.Request) -> web.Response:
@@ -228,15 +312,21 @@ def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str 
     app.router.add_static("/static/", WEB_DIR / "static", name="static")
     app.router.add_get("/health", health)
     app.router.add_get("/login", login_page)
+    # Before /login/{token}: these fixed paths must not be read as a link's token.
+    app.router.add_post("/login/app", app_login_start)
+    app.router.add_get("/login/wait", app_login_wait)
+    app.router.add_get("/login/wait/state", app_login_poll)
     app.router.add_get("/login/{token}", login_confirm)
     app.router.add_post("/login/{token}", login_submit)
     app.router.add_post("/logout", logout)
     app.router.add_post("/prefs/script", switch_script)
     app.router.add_get("/", dashboard)
+    pwa.setup(app)
     for module in modules:
         module.setup(app)
     if db is not None:
         miniapp.setup(app, settings)
+    cloudflare.setup(app)
     return app
 
 

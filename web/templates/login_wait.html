@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Кириш") }}{% endblock %}
+{% block content %}
+<section class="login-card card" data-app-login>
+  <img src="/static/favicon.svg" alt="" width="64" height="64">
+  <h1>{{ _("Ботда тасдиқланг") }}</h1>
+  <ol class="steps">
+    <li>{{ _("«Ботни очиш» тугмасини босинг.") }}</li>
+    <li>{{ _("Ботда «✅ Тасдиқлаш»ни босинг.") }}</li>
+    <li>{{ _("Шу ерга қайтинг — ўзи киради.") }}</li>
+  </ol>
+  <a class="btn btn-primary btn-wide" href="{{ bot_link }}" data-tg-link="{{ tg_link }}" target="_blank" rel="noopener">{{ icon('send') }} {{ _("Ботни очиш") }}</a>
+  <p class="wait-status muted small" role="status"><span class="spinner" aria-hidden="true"></span>{{ _("Тасдиқлашни кутяпмиз. Сўров {minutes} дақиқа ишлайди.", minutes=minutes) }}</p>
+  <p class="small"><a href="/login/wait">{{ _("Текшириш") }}</a> · <a href="/login">{{ _("Бошқатдан бошлаш") }}</a></p>
+</section>
+{% endblock %}

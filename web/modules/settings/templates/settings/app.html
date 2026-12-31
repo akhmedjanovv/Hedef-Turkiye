@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Илова") }}{% endblock %}
+{% block content %}
+{% include "settings/_tabs.html" %}
+{{ m.install_banner() }}
+<section class="card">
+  <h2>{{ _("Телефонга ўрнатиш") }}</h2>
+  <p class="muted">{{ _("Платформа телефонда алоҳида илова бўлиб туради: экрандаги белгидан очилади, ботни очиш шарт эмас.") }}</p>
+  {% if address %}
+  <p class="app-address">{{ icon('phone') }} <a href="{{ address }}" target="_blank" rel="noopener">{{ address }}</a></p>
+  {% endif %}
+  <ol class="steps">
+    <li><b>iPhone:</b> {{ _("манзилни Safari'да очинг → «Улашиш» тугмаси → «Add to Home Screen».") }}</li>
+    <li><b>Android:</b> {{ _("манзилни Chrome'да очинг → «Ўрнатиш» (ёки ⋮ менюси → «Install app»).") }}</li>
+    <li>{{ _("Иловада «Telegram орқали кириш»ни босинг: бот очилади, «Тасдиқлаш»ни босасиз ва иловага қайтасиз.") }}</li>
+  </ol>
+</section>
+<section class="card">
+  <h2>Cloudflare</h2>
+  {% if cf_ok %}
+  <div class="flash" role="status">{{ _("Уланган: илова Cloudflare манзилида ишлаяпти.") }} <span class="small">{{ _("Охирги текширув:") }} {{ cf_at|dt }}</span></div>
+  {% elif has_token and cf_error == 'no_public_address' %}
+  <div class="flash flash-warn">{{ _("Серверда ҳали очиқ манзил йўқ: Railway → Settings → Networking → Generate Domain.") }}</div>
+  {% elif has_token and cf_error %}
+  <div class="flash flash-error">{{ _("Уланмади:") }} <code>{{ cf_error }}</code></div>
+  <p class="muted">{{ _("CLOUDFLARE_API_TOKEN тўғрилигини ва унда «Edit Cloudflare Workers» рухсати борлигини текширинг. Платформа сервернинг ўз манзилида ишлашда давом этади.") }}</p>
+  {% elif has_token %}
+  <p class="muted">{{ _("Уланмоқда: сервер ишга тушгандан бир дақиқа ўтиб тайёр бўлади ва манзил ботга келади.") }}</p>
+  {% else %}
+  <p>{{ _("Уланмаган: платформа сервернинг ўз манзилида ишлаяпти. Улаш учун:") }}</p>
+  <ol class="steps">
+    <li>dash.cloudflare.com → My Profile → API Tokens → Create Token → «Edit Cloudflare Workers» → Use template → Continue to summary → Create Token.</li>
+    <li>Railway → Variables → New Variable: <code>CLOUDFLARE_API_TOKEN</code></li>
+    <li>{{ _("Сервер қайта ишга тушгач, илова манзили ботга келади.") }}</li>
+  </ol>
+  {% endif %}
+  <p class="small muted mt-s">{{ _("Сервер манзили:") }} {{ server_address or "—" }}</p>
+</section>
+{% endblock %}

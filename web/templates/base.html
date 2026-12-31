@@ -1,11 +1,19 @@
 <!doctype html>
-<html lang="{{ 'uz-Latn' if user and user.script == 'latn' else 'uz-Cyrl' }}">
+{% set script = user.script if user else 'cyrl' %}
+<html lang="{{ 'uz-Latn' if script == 'latn' else 'uz-Cyrl' }}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>{% block title %}{{ _("Ҳисоб-китоб") }}{% endblock %} · {{ brand }}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest?s={{ script }}">
+<meta name="theme-color" content="#0F1B2D">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ brand }}">
 <link rel="stylesheet" href="/static/app.css?v={{ static_version }}">
 </head>
 <body>

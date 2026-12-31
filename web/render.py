@@ -18,11 +18,13 @@ from bot.constants import TZ
 from web import money
 from web.auth import Session, WebUser, push_flash, take_flash
 from web.i18n import Translate, day_label, month_label, translator, weekday_label
-from web.keys import JINJA, NAV, SESSION, SETTINGS, STORE
+from web.keys import JINJA, NAV, SESSION, STORE
 from web.module import NavItem
 from web.store import DB_TIME
 
 WEB_DIR = Path(__file__).resolve().parent
+# The company behind the bot (the bot itself is BRAND_NAME): the platform and its phone app carry this name.
+COMPANY_NAME = "Hedef Global Group"
 HOME = NavItem("/", "Бош саҳифа", "home", order=0)
 
 # Simple stroke icons (24×24), drawn with currentColor.
@@ -49,6 +51,12 @@ ICONS = {
     "clock": "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18",
     "back": "M15 18l-6-6 6-6",
     "search": "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M20 20l-4-4",
+    "share": "M12 3v12M8 7l4-4 4 4M7 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-1",
+    "send": "M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3",
+    "close": "M6 6l12 12M18 6 6 18",
+    "phone": "M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2M11 18.5h2",
+    "wifi-off": "M3 3l18 18M8.6 16.4a5 5 0 0 1 6.8 0M5.2 12.9a10 10 0 0 1 4.3-2.4M18.8 12.9a10 10 0 0 0-2.3-1.6"
+                "M2 9.4a15 15 0 0 1 4.6-2.8M22 9.4A15 15 0 0 0 11 5.1M12 20h.01",
 }
 
 
@@ -183,7 +191,7 @@ async def render(request: web.Request, template: str, context: Mapping[str, Any]
         "_": gettext,
         "nav": nav_items(request, user),
         "flashes": flashes,
-        "brand": request.app[SETTINGS].brand_name,
+        "brand": COMPANY_NAME,
         "path": request.path,
         "month_label": lambda year, month: month_label(year, month, gettext),
         "day_label": lambda day: day_label(day, gettext),

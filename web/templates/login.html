@@ -1,14 +1,25 @@
 {% extends "base.html" %}
+{% import "macros.html" as m with context %}
 {% block title %}{{ _("Кириш") }}{% endblock %}
 {% block content %}
+{{ m.install_banner("install-center") }}
 <section class="login-card card">
   <img src="/static/favicon.svg" alt="" width="64" height="64">
   <h1>{{ _("Ҳисоб-китоб платформаси") }}</h1>
   {% if error %}<div class="flash flash-error" role="alert">{{ _(error) }}</div>{% endif %}
+  {% if bot_username %}
+  <form method="post" action="/login/app" class="login-form">
+    <button class="btn btn-primary btn-wide">{{ icon('send') }} {{ _("Telegram орқали кириш") }}</button>
+  </form>
+  <p class="muted">{{ _("Бот очилади, «Тасдиқлаш»ни босасиз ва шу ерга қайтасиз. Пароль керак эмас.") }}</p>
+  <details class="login-more">
+    <summary>{{ _("Бошқа йўл") }}</summary>
+    <p class="small">{{ _("Ботга") }} <code>/panel</code> {{ _("буйруғини юборинг ва келган «Платформага кириш» тугмасини босинг. Ҳавола 10 дақиқа ишлайди.") }}</p>
+    <a class="btn btn-light btn-wide" href="https://t.me/{{ bot_username }}?start=panel" rel="noopener">{{ _("Ботни очиш") }}</a>
+  </details>
+  {% else %}
   <p>{{ _("Кириш учун Telegram'да ботга") }} <code>/panel</code> {{ _("буйруғини юборинг ва келган «Платформага кириш» тугмасини босинг.") }}</p>
   <p class="muted">{{ _("Ҳавола 10 дақиқа ишлайди ва бир марта очилади. Пароль керак эмас.") }}</p>
-  {% if bot_username %}
-  <a class="btn btn-primary" href="https://t.me/{{ bot_username }}?start=panel" rel="noopener">{{ _("Ботни очиш") }}</a>
   {% endif %}
 </section>
 {% endblock %}

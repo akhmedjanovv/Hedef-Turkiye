@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -69,6 +69,12 @@ def _channel(raw: str | None) -> str:
     return value if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", value) else ""
 
 
+def _cloudflare_account(raw: str) -> str:
+    """CLOUDFLARE_ACCOUNT_ID: 32 hex characters, only needed when the token sees several accounts."""
+    value = (raw or "").strip().lower()
+    return value if re.fullmatch(r"[0-9a-f]{32}", value) else ""
+
+
 def _base_url(raw: str, railway_domain: str) -> str:
     """WEB_BASE_URL, or the domain Railway generated for the service."""
     value = (raw or "").strip().rstrip("/")
@@ -104,6 +110,9 @@ class Settings:
     web_port: int = 8080
     web_base_url: str = ""  # e.g. https://name.up.railway.app — the /panel links point here
     channel: str = ""  # the Telegram channel whose posts about places become drafts in the app
+    # With a Cloudflare API token the server puts the platform on its own workers.dev address (web/cloudflare).
+    cloudflare_token: str = field(default="", repr=False)
+    cloudflare_account: str = ""
 
     @property
     def telegram_url(self) -> str | None:
@@ -160,4 +169,6 @@ class Settings:
             web_port=_optional_int(env("PORT", "")) or _optional_int(env("WEB_PORT", "")) or 8080,
             web_base_url=_base_url(env("WEB_BASE_URL", ""), env("RAILWAY_PUBLIC_DOMAIN", "")),
             channel=_channel(env("CHANNEL")),
+            cloudflare_token=env("CLOUDFLARE_API_TOKEN", "").strip(),
+            cloudflare_account=_cloudflare_account(env("CLOUDFLARE_ACCOUNT_ID", "")),
         )

@@ -48,6 +48,20 @@ CREATE TABLE IF NOT EXISTS web_sessions (
     last_seen   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Signing in inside the installed app: the app shows a «confirm in the bot» button with ``code``;
+-- the browser that asked keeps ``secret`` (hashed here) in a cookie and gets the session once
+-- someone with access confirms in the bot.
+CREATE TABLE IF NOT EXISTS web_app_logins (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    code         TEXT NOT NULL UNIQUE,
+    secret_hash  TEXT NOT NULL UNIQUE,
+    device       TEXT NOT NULL DEFAULT '',
+    user_id      INTEGER REFERENCES web_users(id),
+    state        TEXT NOT NULL DEFAULT 'waiting',
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS web_audit (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER REFERENCES web_users(id),
@@ -172,6 +186,12 @@ class Store:
 
     async def get_setting(self, key: str, default: str = "") -> str:
         return await self.scalar("SELECT value FROM web_settings WHERE key = ?", (key,), default)
+
+    async def set_setting(self, key: str, value: str) -> None:
+        await self.execute(
+            "INSERT INTO web_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
 
     async def backup_to(self, target: Path) -> None:
         """A consistent copy of the whole database file (for «Захира нусха»)."""

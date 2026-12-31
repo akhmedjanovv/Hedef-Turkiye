@@ -622,6 +622,32 @@ STRINGS: dict[str, str] = {
         "Railway'да: Settings → Networking → <b>Generate Domain</b>, кейин ботни қайта ишга туширинг. "
         "Бошқа серверда WEB_BASE_URL ўзгарувчисини ёзинг."
     ),
+    # sign-in asked from the installed app («Telegram орқали кириш»)
+    "panel_app_ask": (
+        "💼 <b>Ҳисоб-китоб иловасига кириш</b>\n\n"
+        "📱 Қурилма: {device}\n"
+        "🕐 Вақт: {time}\n\n"
+        "Бу сиз бўлсангиз, «✅ Тасдиқлаш»ни босинг.\n"
+        "⚠️ Ҳаволани сизга бошқа одам юборган бўлса, босманг!"
+    ),
+    "btn_app_login_yes": "✅ Тасдиқлаш",
+    "btn_app_login_no": "✖️ Бекор қилиш",
+    "panel_app_done": "✅ Тасдиқланди. Иловага қайтинг — ўзи очилади.",
+    "panel_app_refused": "✖️ Кириш бекор қилинди.",
+    "panel_app_gone": "⌛️ Бу кириш сўрови эскирган. Иловада «Telegram орқали кириш»ни қайта босинг.",
+    # the platform's own address on Cloudflare (CLOUDFLARE_API_TOKEN)
+    "cf_ready": (
+        "📲 <b>Ҳисоб-китоб иловаси тайёр</b>\n\n"
+        "Манзил: {url}\n\n"
+        "Телефонда очинг ва ўрнатинг: iPhone'да Safari'нинг «Улашиш» менюсидан «Add to Home Screen», "
+        "Android'да «Ўрнатиш» тугмаси. Кириш — «Telegram орқали кириш» билан."
+    ),
+    "btn_cf_open": "📲 Иловани очиш",
+    "cf_failed": (
+        "⚠️ Ҳисоб-китоб платформасини Cloudflare'га улаб бўлмади:\n<code>{error}</code>\n\n"
+        "Railway → Variables'даги CLOUDFLARE_API_TOKEN тўғрилигини ва унда «Edit Cloudflare Workers» "
+        "рухсати борлигини текширинг. Платформа ўз манзилида ишлашда давом этади."
+    ),
     # ----------------------------------------------------------------- commands
     "cmd_start": "Бош меню",
     "cmd_orders": "Буюртмаларим",

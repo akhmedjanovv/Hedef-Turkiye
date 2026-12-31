@@ -2,6 +2,11 @@
 
 Someone on the team sends /panel to the bot and gets a one-time link that works for 10 minutes.
 Opening it signs that browser in for 30 days. Nobody has a password to forget or leak.
+
+The app installed on a phone keeps its own cookies (an iPhone does not share them with Safari),
+so it signs in the other way round: it shows a button that opens the bot with a one-time code,
+the person confirms in the bot, and the app that asked gets the session.
+
 Bot admins (ADMIN_IDS) are always admins here; admins add the rest by Telegram ID in
 «Созламалар → Фойдаланувчилар».
 """
@@ -11,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
@@ -23,6 +29,9 @@ ROLES = {"admin": "Админ", "staff": "Ходим"}
 LOGIN_TTL = timedelta(minutes=10)
 SESSION_TTL = timedelta(days=30)
 SESSION_COOKIE = "hisob_session"
+APP_LOGIN_COOKIE = "hisob_app_login"  # the secret of a sign-in waiting for the bot's confirmation
+APP_LOGIN_PREFIX = "in_"  # the bot's deep link: t.me/<bot>?start=in_<code>
+MAX_WAITING_LOGINS = 200  # more unanswered sign-ins at once look like someone filling the table
 _TOUCH_EVERY = timedelta(hours=1)  # how often a session's expiry is pushed forward
 _USER_COLUMNS = "u.id, u.telegram_id, u.name, u.role, u.source, u.script, u.is_active, u.last_login"
 
@@ -66,6 +75,7 @@ class Session:
     user: WebUser
     csrf: str
     flash: list[dict[str, str]] = field(default_factory=list)
+    renewed: bool = False  # its expiry was pushed forward on this request: the cookie gets it too
 
 
 async def sync_env_admins(store: Store, admin_ids: Collection[int], names: Mapping[int, str]) -> None:
@@ -154,14 +164,128 @@ async def start_session(store: Store, token: str) -> tuple[WebUser, str] | None:
         user = WebUser.from_row(row)
         await w.execute("UPDATE web_login_tokens SET used_at = ? WHERE token_hash = ?",
                         (db_time(now), token_hash(token)))
-        session_token = secrets.token_urlsafe(32)
+        session_token = await _open_session(w, user)
+    return user, session_token
+
+
+async def _open_session(w: Writer, user: WebUser) -> str:
+    now = utc_now()
+    session_token = secrets.token_urlsafe(32)
+    await w.execute(
+        "INSERT INTO web_sessions (token_hash, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)",
+        (token_hash(session_token), user.id, secrets.token_urlsafe(24), db_time(now + SESSION_TTL)),
+    )
+    await w.execute("UPDATE web_users SET last_login = ? WHERE id = ?", (db_time(now), user.id))
+    await w.execute("DELETE FROM web_sessions WHERE expires_at < ?", (db_time(now),))
+    await w.audit(user.id, "login", "user", user.id)
+    return session_token
+
+
+# ------------------------------------------------- signing in inside the app
+
+
+@dataclass
+class AppLogin:
+    id: int
+    code: str
+    device: str
+    state: str  # waiting / approved / refused / used
+    created_at: str
+
+
+def describe_device(user_agent: str) -> str:
+    """«iPhone · Safari»: shown in the bot so the person knows which device asks to sign in."""
+    ua = user_agent or ""
+    systems = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"),
+               ("Macintosh", "Mac"), ("CrOS", "Chromebook"), ("Linux", "Linux"))
+    system = next((name for mark, name in systems if mark in ua), "")
+    browsers = (("Telegram", "Telegram"), ("YaBrowser", "Yandex"), ("SamsungBrowser", "Samsung Internet"),
+                ("Edg", "Edge"), ("OPR", "Opera"), ("Firefox", "Firefox"), ("FxiOS", "Firefox"),
+                ("CriOS", "Chrome"), ("Chrome", "Chrome"), ("Safari", "Safari"))
+    browser = next((name for mark, name in browsers if re.search(rf"\b{mark}\b", ua)), "")
+    return " · ".join(part for part in (system, browser) if part)[:60]
+
+
+async def create_app_login(store: Store, device: str) -> tuple[str, str] | None:
+    """A sign-in waiting for the bot: returns (code for the bot's link, secret for the browser's cookie),
+    or None when too many are waiting already."""
+    now = utc_now()
+    code, secret = secrets.token_urlsafe(16), secrets.token_urlsafe(32)
+    async with store.write() as w:
+        await w.execute("DELETE FROM web_app_logins WHERE expires_at < ? OR state IN ('used', 'refused')",
+                        (db_time(now - LOGIN_TTL),))
+        waiting = await w.one("SELECT COUNT(*) FROM web_app_logins WHERE state = 'waiting' AND expires_at > ?",
+                              (db_time(now),))
+        if waiting is not None and waiting[0] >= MAX_WAITING_LOGINS:
+            return None
         await w.execute(
-            "INSERT INTO web_sessions (token_hash, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)",
-            (token_hash(session_token), user.id, secrets.token_urlsafe(24), db_time(now + SESSION_TTL)),
+            "INSERT INTO web_app_logins (code, secret_hash, device, expires_at) VALUES (?, ?, ?, ?)",
+            (code, token_hash(secret), device[:60], db_time(now + LOGIN_TTL)),
         )
-        await w.execute("UPDATE web_users SET last_login = ? WHERE id = ?", (db_time(now), user.id))
-        await w.execute("DELETE FROM web_sessions WHERE expires_at < ?", (db_time(now),))
-        await w.audit(user.id, "login", "user", user.id)
+    return code, secret
+
+
+async def find_app_login(store: Store, code: str) -> AppLogin | None:
+    """The sign-in the bot's link points to, while it can still be answered."""
+    if not code or len(code) > 64:
+        return None
+    row = await store.one(
+        "SELECT id, code, device, state, created_at FROM web_app_logins WHERE code = ? AND expires_at > ?",
+        (code, db_time(utc_now())),
+    )
+    return AppLogin(row["id"], row["code"], row["device"], row["state"], row["created_at"]) if row else None
+
+
+async def answer_app_login(store: Store, code: str, user: WebUser, *, approve: bool) -> bool:
+    """The person in the bot confirmed (or refused) the sign-in. False if it is no longer waiting.
+
+    The bot's buttons carry the code itself, not a row number: only someone who opened the link
+    from the app can answer it."""
+    if not code or len(code) > 64:
+        return False
+    now = utc_now()
+    async with store.write() as w:
+        row = await w.one("SELECT id FROM web_app_logins WHERE code = ? AND state = 'waiting' AND expires_at > ?",
+                          (code, db_time(now)))
+        if row is None:
+            return False
+        await w.execute("UPDATE web_app_logins SET state = ?, user_id = ? WHERE id = ?",
+                        ("approved" if approve else "refused", user.id, row["id"]))
+    return True
+
+
+async def app_login_of(store: Store, secret: str | None) -> AppLogin | None:
+    """The sign-in this browser started (its cookie holds the secret), while it has not expired."""
+    if not secret or len(secret) > 100:
+        return None
+    row = await store.one(
+        "SELECT id, code, device, state, created_at FROM web_app_logins WHERE secret_hash = ? AND expires_at > ?",
+        (token_hash(secret), db_time(utc_now())),
+    )
+    return AppLogin(row["id"], row["code"], row["device"], row["state"], row["created_at"]) if row else None
+
+
+def app_login_state(login: AppLogin | None) -> str:
+    """What the app's sign-in page shows: «waiting», «approved» or «gone» (expired, refused, used, unknown)."""
+    return login.state if login is not None and login.state in ("waiting", "approved") else "gone"
+
+
+async def finish_app_login(store: Store, secret: str | None) -> tuple[WebUser, str] | None:
+    """The confirmed sign-in becomes a session (once) for the browser that holds the secret."""
+    if not secret or len(secret) > 100:
+        return None
+    now = utc_now()
+    async with store.write() as w:
+        row = await w.one(
+            f"SELECT l.id AS login_id, {_USER_COLUMNS} FROM web_app_logins l JOIN web_users u ON u.id = l.user_id"
+            " WHERE l.secret_hash = ? AND l.state = 'approved' AND l.expires_at > ? AND u.is_active = 1",
+            (token_hash(secret), db_time(now)),
+        )
+        if row is None:
+            return None
+        await w.execute("UPDATE web_app_logins SET state = 'used' WHERE id = ?", (row["login_id"],))
+        user = WebUser.from_row(row)
+        session_token = await _open_session(w, user)
     return user, session_token
 
 
@@ -187,6 +311,7 @@ async def load_session(store: Store, token: str | None) -> Session | None:
             "UPDATE web_sessions SET last_seen = ?, expires_at = ? WHERE token_hash = ?",
             (db_time(now), db_time(now + SESSION_TTL), session.token_hash),
         )
+        session.renewed = True
     return session
 
 

@@ -616,6 +616,32 @@ STRINGS: dict[str, str] = {
         "На Railway: Settings → Networking → <b>Generate Domain</b>, затем перезапустите бота. "
         "На другом сервере укажите переменную WEB_BASE_URL."
     ),
+    # sign-in asked from the installed app
+    "panel_app_ask": (
+        "💼 <b>Вход в приложение учёта</b>\n\n"
+        "📱 Устройство: {device}\n"
+        "🕐 Время: {time}\n\n"
+        "Если это вы, нажмите «✅ Подтвердить».\n"
+        "⚠️ Если эту ссылку вам прислал кто-то другой — не нажимайте!"
+    ),
+    "btn_app_login_yes": "✅ Подтвердить",
+    "btn_app_login_no": "✖️ Отмена",
+    "panel_app_done": "✅ Подтверждено. Вернитесь в приложение — оно откроется само.",
+    "panel_app_refused": "✖️ Вход отменён.",
+    "panel_app_gone": "⌛️ Этот запрос на вход устарел. Нажмите кнопку входа через Telegram в приложении ещё раз.",
+    # the platform's own address on Cloudflare (CLOUDFLARE_API_TOKEN)
+    "cf_ready": (
+        "📲 <b>Приложение учёта готово</b>\n\n"
+        "Адрес: {url}\n\n"
+        "Откройте на телефоне и установите: на iPhone — в Safari «Поделиться» → «На экран «Домой»», "
+        "на Android — кнопка «Установить». Вход — кнопкой входа через Telegram."
+    ),
+    "btn_cf_open": "📲 Открыть приложение",
+    "cf_failed": (
+        "⚠️ Не удалось подключить платформу учёта к Cloudflare:\n<code>{error}</code>\n\n"
+        "Проверьте CLOUDFLARE_API_TOKEN в Railway → Variables и что у него есть права «Edit Cloudflare Workers». "
+        "Платформа продолжает работать по своему адресу."
+    ),
     # ----------------------------------------------------------------- commands
     "cmd_start": "Главное меню",
     "cmd_orders": "Мои заказы",

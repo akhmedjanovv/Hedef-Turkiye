@@ -137,4 +137,113 @@
     amountFrom.addEventListener("input", sync);
     sync();
   });
+
+  // ---- the platform as an app on the phone ----
+  var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true;
+  var ua = navigator.userAgent;
+  var isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  // The service worker makes the platform installable and shows a page when there is no internet.
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+    });
+  }
+
+  // «Install the app»: Chrome offers it itself; an iPhone needs Safari's «Share» menu.
+  var banner = document.querySelector("[data-install]");
+  var HIDE_KEY = "hisob-install-hidden-until";
+  function hiddenByPerson() {
+    try { return Date.now() < Number(window.localStorage.getItem(HIDE_KEY) || 0); } catch (e) { return false; }
+  }
+  if (banner && !standalone && !hiddenByPerson()) {
+    var installButton = banner.querySelector("[data-install-button]");
+    var deferredPrompt = null;
+    var showBanner = function (kind) {
+      banner.querySelectorAll("[data-install-for]").forEach(function (text) {
+        text.hidden = text.getAttribute("data-install-for") !== kind;
+      });
+      installButton.hidden = kind !== "prompt";
+      if (kind === "prompt" && !/Android|iPhone|iPad|Mobile/.test(ua)) {
+        var title = banner.querySelector("[data-install-title]");
+        title.textContent = title.getAttribute("data-install-title");  // Chrome or Edge on a computer
+      }
+      banner.hidden = false;
+    };
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      deferredPrompt = event;
+      showBanner("prompt");
+    });
+    installButton.addEventListener("click", function () {
+      if (!deferredPrompt) { return; }
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(function (choice) {
+        if (choice.outcome === "accepted") { banner.hidden = true; }
+        deferredPrompt = null;
+      });
+    });
+    window.addEventListener("appinstalled", function () { banner.hidden = true; });
+    banner.querySelector("[data-install-close]").addEventListener("click", function () {
+      banner.hidden = true;
+      try { window.localStorage.setItem(HIDE_KEY, String(Date.now() + 14 * 24 * 3600 * 1000)); } catch (e) {}
+    });
+    // Apps' own browsers (Telegram, Instagram...) cannot install: the page must be opened in Safari or Chrome.
+    var inAppBrowser = /Telegram|Instagram|FBAN|FBAV|Line\/|; wv\)/.test(ua) || (isIos && !/Safari\//.test(ua));
+    if (inAppBrowser) {
+      showBanner("browser");
+    } else if (isIos) {
+      var lang = (navigator.language || "").toLowerCase();
+      var label = lang.indexOf("ru") === 0 ? "На экран «Домой»" : lang.indexOf("tr") === 0 ? "Ana Ekrana Ekle" : "";
+      if (label) {
+        banner.querySelectorAll("[data-a2hs]").forEach(function (item) { item.textContent = label; });
+      }
+      showBanner("ios");
+    }
+  }
+
+  // Signing in inside the app: wait until the bot confirms, then the page signs in by itself.
+  var waiting = document.querySelector("[data-app-login]");
+  if (waiting) {
+    var botLink = waiting.querySelector("[data-tg-link]");
+    if (botLink && isIos && standalone) {
+      // The app on an iPhone home screen opens Telegram directly (a t.me page would open in a browser sheet).
+      botLink.href = botLink.getAttribute("data-tg-link");
+    }
+    var asking = false;
+    var ask = function () {
+      if (asking || document.hidden) { return; }
+      asking = true;
+      fetch("/login/wait/state", { credentials: "same-origin", cache: "no-store" })
+        .then(function (response) { return response.json(); })
+        .then(function (data) {
+          asking = false;
+          if (data.state !== "waiting") { window.location.replace("/login/wait"); }
+        }, function () { asking = false; });
+    };
+    window.setInterval(ask, 2500);
+    document.addEventListener("visibilitychange", ask);
+    window.addEventListener("focus", ask);
+  }
+
+  // The offline page: try again by hand, or by itself when the internet is back.
+  if (document.querySelector("[data-offline]")) {
+    document.querySelectorAll("[data-reload]").forEach(function (button) {
+      button.addEventListener("click", function () { window.location.reload(); });
+    });
+    document.querySelectorAll("[data-back]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        if (window.history.length > 1) { window.history.back(); } else { window.location.href = "/"; }
+      });
+    });
+    // The phone may have been online all along (the server was down): ask the server itself, too.
+    var reloadWhenBack = function () {
+      fetch("/health", { cache: "no-store" }).then(function (response) {
+        if (response.ok) { window.location.reload(); }
+      }, function () {});
+    };
+    window.setInterval(reloadWhenBack, 5000);
+    window.addEventListener("online", reloadWhenBack);
+  }
 })();

@@ -10,6 +10,13 @@ class LangCB(CallbackData, prefix="lang"):
     code: str
 
 
+class AppLoginCB(CallbackData, prefix="alog"):
+    """«Confirm / cancel» a sign-in asked from the installed app; ``code`` is the one from the app's link."""
+
+    act: str  # yes / no
+    code: str
+
+
 class FlowCB(CallbackData, prefix="flow"):
     """Generic flow controls: back / cancel / confirm."""
 

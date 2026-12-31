@@ -9,7 +9,7 @@ from pathlib import Path
 from aiohttp import web
 
 from bot.utils import today
-from web import money
+from web import cloudflare, money
 from web.auth import ROLES
 from web.keys import SETTINGS, STORE
 from web.modules.finance import data as finance
@@ -47,6 +47,7 @@ def setup(app: web.Application) -> None:
     routes.add_post(r"/settings/users/{id:\d+}", user_update)
     routes.add_get("/settings/audit", audit_page)
     routes.add_get("/settings/backup", backup)
+    routes.add_get("/settings/app", app_page)
 
 
 async def settings_home(request: web.Request) -> web.Response:
@@ -337,3 +338,21 @@ async def backup(request: web.Request) -> web.StreamResponse:
         body=body, content_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="hisob-{today().isoformat()}.db"'},
     )
+
+
+# ------------------------------------------------------------------ the app
+
+
+async def app_page(request: web.Request) -> web.Response:
+    """«Илова»: how to install the platform on a phone, its address and the Cloudflare connection."""
+    require_admin(request)
+    store, settings = request.app[STORE], request.app[SETTINGS]
+    state = await cloudflare.status(store)
+    return await render(request, "settings/app.html", {
+        "address": await cloudflare.app_url(store) or settings.web_base_url,
+        "server_address": settings.web_base_url,
+        "cf_ok": state.get("ok") is True,
+        "cf_error": str(state.get("error") or ""),
+        "cf_at": str(state.get("at") or ""),
+        "has_token": bool(settings.cloudflare_token),
+    })

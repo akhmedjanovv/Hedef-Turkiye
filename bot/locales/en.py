@@ -599,6 +599,32 @@ STRINGS: dict[str, str] = {
         "On Railway: Settings → Networking → <b>Generate Domain</b>, then restart the bot. "
         "On another server, set the WEB_BASE_URL variable."
     ),
+    # sign-in asked from the installed app
+    "panel_app_ask": (
+        "💼 <b>Sign-in to the accounting app</b>\n\n"
+        "📱 Device: {device}\n"
+        "🕐 Time: {time}\n\n"
+        "If this is you, press «✅ Confirm».\n"
+        "⚠️ If someone else sent you this link, don't press it!"
+    ),
+    "btn_app_login_yes": "✅ Confirm",
+    "btn_app_login_no": "✖️ Cancel",
+    "panel_app_done": "✅ Confirmed. Go back to the app — it opens by itself.",
+    "panel_app_refused": "✖️ Sign-in cancelled.",
+    "panel_app_gone": "⌛️ This sign-in request has expired. Press the Telegram sign-in button in the app again.",
+    # the platform's own address on Cloudflare (CLOUDFLARE_API_TOKEN)
+    "cf_ready": (
+        "📲 <b>The accounting app is ready</b>\n\n"
+        "Address: {url}\n\n"
+        "Open it on the phone and install it: on an iPhone, Safari «Share» → «Add to Home Screen»; "
+        "on Android, the «Install» button. Sign in with the Telegram button."
+    ),
+    "btn_cf_open": "📲 Open the app",
+    "cf_failed": (
+        "⚠️ The accounting platform could not be connected to Cloudflare:\n<code>{error}</code>\n\n"
+        "Check CLOUDFLARE_API_TOKEN in Railway → Variables and that it has the «Edit Cloudflare Workers» "
+        "permissions. The platform keeps working at its own address."
+    ),
     # ----------------------------------------------------------------- commands
     "cmd_start": "Main menu",
     "cmd_orders": "My orders",
