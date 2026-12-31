@@ -30,7 +30,7 @@ from bot.services import houses
 from bot.services.notify import notify_client_cancelled
 from bot.services.orders import create_transfer
 from bot.utils import normalize_phone, parse_time, today
-from web.keys import BOT_USERNAME
+from web.keys import BOT_STATE
 from web.miniapp.common import (
     ApiError,
     Ctx,
@@ -82,7 +82,7 @@ async def boot(ctx: Ctx) -> dict[str, Any]:
         "open": await is_open(ctx.db),
         "brand": ctx.settings.brand_name,
         "currency": ctx.settings.currency,
-        "bot_username": ctx.app[BOT_USERNAME],
+        "bot_username": ctx.app[BOT_STATE].username,
         "today": today(),
         "limits": {"horizon": BOOKING_HORIZON_DAYS, "max_nights": MAX_NIGHTS, "max_guests": MAX_GUESTS,
                    "comment": MAX_COMMENT,

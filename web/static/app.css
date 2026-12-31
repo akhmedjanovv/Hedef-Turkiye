@@ -193,7 +193,7 @@ tfoot td { border-top: 2px solid var(--line); font-weight: 700; }
 .field-wide { grid-column: 1 / -1; }
 .field-label { color: var(--ink); font-size: 14px; font-weight: 600; }
 .req { color: var(--out); font-style: normal; }
-input[type=text], input[type=date], input[type=search], input[type=number], select, textarea {
+input[type=text], input[type=password], input[type=date], input[type=search], input[type=number], select, textarea {
   width: 100%; min-height: 44px; padding: 10px 12px;
   border: 1px solid var(--field); border-radius: 10px; background: #fff; color: var(--text); font: inherit;
 }
@@ -224,6 +224,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); outline:
 .login-card p { margin: 0; }
 .login-form { width: 100%; margin: 4px 0 0; }
 .login-more { width: 100%; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
+.login-or { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--muted); font-size: 13px; }
+.login-or::before, .login-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.login-password { display: grid; gap: 10px; width: 100%; text-align: left; }
+.link-button { padding: 4px 0; border: 0; background: none; color: var(--brand-dark); font: inherit; text-decoration: underline; cursor: pointer; }
+.link-button:hover { color: var(--brand); }
+.password-state { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 8px; }
+.password-state .icon { flex-shrink: 0; width: 18px; height: 18px; margin-top: 2px; color: var(--in); }
 .login-more summary { text-align: center; font-size: 14px; }
 .login-more p { margin-top: 8px; }
 .steps { margin: 0; padding-left: 22px; text-align: left; }

@@ -5,7 +5,7 @@
 {% include "settings/_tabs.html" %}
 <section class="card">
   <h2>{{ _("Платформага кира оладиганлар") }}</h2>
-  <p class="muted">{{ _("Ҳар бир киши ботга /panel юбориб киради. Бот админлари (ADMIN_IDS) доим админ. Ходим ёзув киритади ва таҳрирлайди; ўчириш, кассалар ва созламалар фақат админда.") }}</p>
+  <p class="muted">{{ _("Ҳар бир киши Telegram орқали киради; хоҳласа, «Профил»да ўзига логин ва пароль ўрнатиб, ботсиз киради. Бот админлари (ADMIN_IDS) доим админ. Ходим ёзув киритади ва таҳрирлайди; ўчириш, кассалар ва созламалар фақат админда.") }}</p>
   <ul class="list-plain">
     {% for row in rows %}
     <li class="user-row">
@@ -18,7 +18,14 @@
           <span>{{ _(roles.get(row.role, row.role)) }}</span>
           {% if row.source == 'env' %}<span>{{ _("бот админи") }}</span>{% endif %}
           <span>{{ _("охирги кириш:") }} {{ row.last_login|dt if row.last_login else '—' }}</span>
+          {% if row.password_login %}<span>{{ _("логин:") }} {{ row.password_login }}</span>{% endif %}
         </div>
+        {% if row.password_login and row.id != me.id %}
+        <form method="post" action="/settings/users/{{ row.id }}/password/delete" class="inline">
+          {{ m.csrf_input() }}
+          <button class="link-button small" data-confirm="{{ _('Унинг пароли ўчирилсинми? У Telegram орқали киради.') }}">{{ _("Паролини ўчириш") }}</button>
+        </form>
+        {% endif %}
       </div>
       {% if row.source != 'env' and row.id != me.id %}
       <form method="post" action="/settings/users/{{ row.id }}" class="user-actions">

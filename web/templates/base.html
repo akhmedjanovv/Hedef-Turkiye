@@ -34,6 +34,7 @@
       {% endif %}
     </form>
     <span class="who" title="{{ _('Сиз') }}">{{ user.display_name }}</span>
+    <a class="icon-btn" href="/account" title="{{ _('Профил') }}" aria-label="{{ _('Профил') }}">{{ icon('user') }}</a>
     <form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button class="icon-btn" title="{{ _('Чиқиш') }}" aria-label="{{ _('Чиқиш') }}">{{ icon('logout') }}</button>

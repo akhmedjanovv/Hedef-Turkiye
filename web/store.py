@@ -31,6 +31,15 @@ CREATE TABLE IF NOT EXISTS web_users (
     last_login   TEXT
 );
 
+-- A login and password, for people who want to open the platform without the bot (set in «Профил»).
+-- The password is stored as a slow salted hash (scrypt), never as it was typed.
+CREATE TABLE IF NOT EXISTS web_passwords (
+    user_id        INTEGER PRIMARY KEY REFERENCES web_users(id),
+    login          TEXT NOT NULL UNIQUE,
+    password_hash  TEXT NOT NULL,
+    set_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS web_login_tokens (
     token_hash  TEXT PRIMARY KEY,
     user_id     INTEGER NOT NULL REFERENCES web_users(id),

@@ -3,6 +3,11 @@
 {% block title %}{{ _("Бош саҳифа") }}{% endblock %}
 {% block content %}
 {{ m.install_banner() }}
+{% if bot_problem == 'token' %}
+<div class="flash flash-error" role="alert">{{ _("Бот ишламаяпти: Telegram BOT_TOKEN'ни рад этди. Railway → Variables'да BOT_TOKEN'ни @BotFather берган янги токен билан алмаштиринг. Платформа ишлайверади: логин ва пароль билан кирилади.") }}</div>
+{% elif bot_problem == 'network' %}
+<div class="flash flash-warn" role="status">{{ _("Бот ҳозир Telegram'га уланолмаяпти ва ўзи қайта уриняпти. Платформа ишлайверади.") }}</div>
+{% endif %}
 <div class="page-head">
   <h1>{{ _("Бош саҳифа") }}</h1>
   <div class="actions">

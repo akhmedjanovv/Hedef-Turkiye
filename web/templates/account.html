@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Профил") }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ _("Профил") }}</h1></div>
+<section class="card form-card">
+  <h2>{{ user.display_name }}</h2>
+  <div class="meta">
+    <span>{{ _(roles.get(user.role, user.role)) }}</span>
+    <span>Telegram ID {{ user.telegram_id }}</span>
+  </div>
+</section>
+<section class="card form-card mt">
+  <h2>{{ _("Логин ва пароль") }}</h2>
+  <p class="muted">{{ _("Пароль ўрнатсангиз, иловага ботсиз кирасиз: кириш саҳифасида логин ва паролни ёзасиз. Telegram орқали кириш ҳам ишлайверади.") }}</p>
+  {% if info %}
+  <p class="password-state">{{ icon('check') }} <span>{{ _("Пароль ўрнатилган") }} ({{ info.set_at|dt }}). {{ _("Логин:") }} <b>{{ info.login }}</b></span></p>
+  {% endif %}
+  <form method="post" action="/account/password" class="mt-s">
+    {{ m.csrf_input() }}
+    <div class="form-grid">
+      <label class="field field-wide{{ ' has-error' if form.errors.get('login') }}">
+        <span class="field-label">{{ _("Логин") }} <i class="req">*</i></span>
+        <input type="text" name="login" value="{{ form.data.get('login', '') }}" required maxlength="32" autocomplete="username"
+               autocapitalize="none" autocorrect="off" spellcheck="false">
+        <span class="field-hint">{{ _("Лотин ҳарфлари ва рақамлар, масалан: ali.valiyev") }}</span>
+        {{ m.error(form, 'login') }}
+      </label>
+      <label class="field{{ ' has-error' if form.errors.get('password') }}">
+        <span class="field-label">{{ _("Янги пароль") }} <i class="req">*</i></span>
+        <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
+        <span class="field-hint">{{ _("Камида 8 белги. Бошқа сайтлардаги паролни ишлатманг.") }}</span>
+        {{ m.error(form, 'password') }}
+      </label>
+      <label class="field">
+        <span class="field-label">{{ _("Паролни қайта ёзинг") }} <i class="req">*</i></span>
+        <input type="password" name="repeat" required minlength="8" maxlength="128" autocomplete="new-password">
+      </label>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary">{{ _("Паролни янгилаш") if info else _("Паролни сақлаш") }}</button></div>
+  </form>
+  {% if info %}
+  <form method="post" action="/account/password/delete" class="mt-s">
+    {{ m.csrf_input() }}
+    <button class="btn btn-light btn-small" data-confirm="{{ _('Пароль ўчирилсинми? Кейин Telegram орқали кирасиз.') }}">{{ _("Паролни ўчириш") }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

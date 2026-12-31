@@ -153,3 +153,20 @@ async def test_links_point_at_the_cloudflare_address_once_it_works(platform):
     await tg.send(ADMIN, "/panel")
     [button] = tg.session.last(ADMIN).buttons()
     assert button.url.startswith("https://hisob.hedef-global-group.workers.dev/login/")
+
+
+async def test_a_password_change_is_told_in_the_bot(platform, seeded_db):
+    import asyncio
+
+    from web import account
+    from web.auth import WebUser
+    from web.keys import BOT, DB
+
+    tg, _store = platform
+    user = WebUser(id=1, telegram_id=ADMIN, name="Ali", role="admin", source="env", script="cyrl", is_active=True)
+    app = {BOT: tg.bot, DB: seeded_db}
+    account.tell_in_bot(app, user, "panel_password_set")
+    await asyncio.gather(*account._SENDING)
+    assert tg.session.last(ADMIN).text == t(UZ, "panel_password_set")
+    account.tell_in_bot({BOT: None, DB: None}, user, "panel_password_cleared")  # no bot: nothing to send
+    assert not account._SENDING

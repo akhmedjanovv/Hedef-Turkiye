@@ -636,6 +636,8 @@ STRINGS: dict[str, str] = {
     "panel_app_refused": "✖️ Кириш бекор қилинди.",
     "panel_app_gone": "⌛️ Бу кириш сўрови эскирган. Иловада «Telegram орқали кириш»ни қайта босинг.",
     # the platform's own address on Cloudflare (CLOUDFLARE_API_TOKEN)
+    "panel_password_set": "🔐 Ҳисоб-китоб платформасида сизга логин ва пароль ўрнатилди. Бу сиз бўлмасангиз, дарров админга айтинг.",
+    "panel_password_cleared": "🔐 Ҳисоб-китоб платформасидаги паролингиз ўчирилди. Энди Telegram орқали кирасиз.",
     "cf_ready": (
         "📲 <b>Ҳисоб-китоб иловаси тайёр</b>\n\n"
         "Манзил: {url}\n\n"

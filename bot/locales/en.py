@@ -613,6 +613,8 @@ STRINGS: dict[str, str] = {
     "panel_app_refused": "✖️ Sign-in cancelled.",
     "panel_app_gone": "⌛️ This sign-in request has expired. Press the Telegram sign-in button in the app again.",
     # the platform's own address on Cloudflare (CLOUDFLARE_API_TOKEN)
+    "panel_password_set": "🔐 A login and password were set for you on the accounting platform. If this wasn't you, tell an admin right away.",
+    "panel_password_cleared": "🔐 Your password on the accounting platform was removed. Sign in through Telegram from now on.",
     "cf_ready": (
         "📲 <b>The accounting app is ready</b>\n\n"
         "Address: {url}\n\n"

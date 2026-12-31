@@ -11,15 +11,28 @@
   <form method="post" action="/login/app" class="login-form">
     <button class="btn btn-primary btn-wide">{{ icon('send') }} {{ _("Telegram орқали кириш") }}</button>
   </form>
-  <p class="muted">{{ _("Бот очилади, «Тасдиқлаш»ни босасиз ва шу ерга қайтасиз. Пароль керак эмас.") }}</p>
+  <p class="muted">{{ _("Бот очилади, «Тасдиқлаш»ни босасиз ва шу ерга қайтасиз.") }}</p>
+  <div class="login-or"><span>{{ _("ёки") }}</span></div>
+  {% endif %}
+  <form method="post" action="/login/password" class="login-password">
+    <label class="field">
+      <span class="field-label">{{ _("Логин") }}</span>
+      <input type="text" name="login" value="{{ login|default('') }}" required maxlength="32" autocomplete="username"
+             autocapitalize="none" autocorrect="off" spellcheck="false">
+    </label>
+    <label class="field">
+      <span class="field-label">{{ _("Пароль") }}</span>
+      <input type="password" name="password" required maxlength="128" autocomplete="current-password">
+    </label>
+    <button class="btn btn-light btn-wide">{{ _("Логин ва пароль билан кириш") }}</button>
+  </form>
+  <p class="small muted">{{ _("Логин ва пароль «Профил» бўлимида ўрнатилади (бир марта Telegram орқали киргандан кейин).") }}</p>
+  {% if bot_username %}
   <details class="login-more">
     <summary>{{ _("Бошқа йўл") }}</summary>
     <p class="small">{{ _("Ботга") }} <code>/panel</code> {{ _("буйруғини юборинг ва келган «Платформага кириш» тугмасини босинг. Ҳавола 10 дақиқа ишлайди.") }}</p>
     <a class="btn btn-light btn-wide" href="https://t.me/{{ bot_username }}?start=panel" rel="noopener">{{ _("Ботни очиш") }}</a>
   </details>
-  {% else %}
-  <p>{{ _("Кириш учун Telegram'да ботга") }} <code>/panel</code> {{ _("буйруғини юборинг ва келган «Платформага кириш» тугмасини босинг.") }}</p>
-  <p class="muted">{{ _("Ҳавола 10 дақиқа ишлайди ва бир марта очилади. Пароль керак эмас.") }}</p>
   {% endif %}
 </section>
 {% endblock %}

@@ -1,16 +1,22 @@
-"""Bot start-up: settings → database → accounting platform (web) → dispatcher → long polling."""
+"""Start-up: settings → database → accounting platform (web) → dispatcher → long polling.
+
+The platform starts first and does not wait for Telegram: if the bot cannot connect (Telegram does
+not answer, or it refused BOT_TOKEN), the platform keeps working and the bot tries again by itself.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import signal
 import sys
 from urllib.parse import urlparse
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatType, ParseMode
-from aiogram.exceptions import TelegramAPIError, TelegramUnauthorizedError
+from aiogram.exceptions import ClientDecodeError, TelegramAPIError, TelegramUnauthorizedError
 from aiogram.fsm.storage.base import BaseStorage
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand, BotCommandScopeChat, ErrorEvent
@@ -25,6 +31,7 @@ from bot.middlewares import UserMiddleware
 from bot.seed import seed
 from bot.services import miniapp
 from web.app import prepare_store, start_web
+from web.keys import BotState
 from web.store import Store
 
 logger = logging.getLogger(__name__)
@@ -135,16 +142,17 @@ async def prepare_bot(bot: Bot, settings: Settings) -> None:
         logger.warning("Cannot set the bot description: %s", error)
 
 
-async def start_platform(settings: Settings, bot: Bot, bot_username: str, db: Database | None = None
+async def start_platform(settings: Settings, bot: Bot, state: BotState, db: Database | None = None
                          ) -> tuple[Store, AppRunner] | None:
     """Start the accounting platform next to the bot, on the same database file.
 
     If it cannot start (for example, the port is taken), the bot keeps working without it.
+    ``state`` gets the bot's name once Telegram answers (for the «Telegram орқали кириш» button).
     """
     store = Store(settings.db_path)
     try:
         await prepare_store(store, settings)
-        runner = await start_web(store, settings, bot=bot, bot_username=bot_username, db=db)
+        runner = await start_web(store, settings, bot=bot, bot_username=state, db=db)
     except Exception:
         logger.exception("The accounting platform could not start; the bot keeps working without it")
         await store.close()
@@ -153,6 +161,83 @@ async def start_platform(settings: Settings, bot: Bot, bot_username: str, db: Da
         logger.warning("The platform has no public address: on Railway open Settings → Networking → "
                        "Generate Domain (port %s), or set WEB_BASE_URL.", settings.web_port)
     return store, runner
+
+
+RETRY_DELAYS = (5, 15, 60, 300)  # seconds between tries while Telegram does not answer
+
+
+async def run_bot(bot: Bot, db: Database, settings: Settings, dispatcher: Dispatcher, state: BotState,
+                  stopping: asyncio.Event, *, with_platform: bool) -> None:
+    """Answer in Telegram until ``stopping`` is set.
+
+    Without the platform a rejected token stops the program, as it always did. With it the platform
+    keeps working (people sign in with a password) and the bot tries again every few minutes.
+    """
+    jobs: asyncio.Task | None = None
+    failures = 0
+    try:
+        while not stopping.is_set():
+            try:
+                await prepare_bot(bot, settings)
+                me = await bot.get_me()
+            except TelegramUnauthorizedError:
+                if not with_platform:
+                    raise
+                state.problem = "token"
+                logger.error("Telegram rejected BOT_TOKEN, so the bot is not answering; the platform keeps "
+                             "working. Copy the current token from @BotFather → /mybots → API Token.")
+            except (TelegramAPIError, ClientDecodeError) as error:  # no answer, or one it cannot read
+                state.problem = "network"
+                logger.warning("Telegram does not answer (%s); the bot tries again", error)
+            except Exception:
+                if not with_platform:
+                    raise
+                state.problem = "network"
+                logger.exception("The bot could not start; the platform keeps working and the bot tries again")
+            else:
+                failures = 0
+                state.username, state.problem = me.username or "", ""
+                if with_platform:
+                    await miniapp.apply_menu_button(bot, db, settings)
+                if jobs is None:
+                    jobs = asyncio.create_task(miniapp.daily_loop(bot, db, settings))
+                logger.info("Bot @%s is running. Press Ctrl+C to stop.", me.username)
+                if await _poll(bot, dispatcher, stopping):
+                    return
+            delay = RETRY_DELAYS[min(failures, len(RETRY_DELAYS) - 1)]
+            failures += 1
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stopping.wait(), timeout=delay)
+    finally:
+        if jobs is not None:
+            jobs.cancel()
+
+
+async def _poll(bot: Bot, dispatcher: Dispatcher, stopping: asyncio.Event) -> bool:
+    """Take updates until the program stops (True) or polling breaks off with an error (False)."""
+    polling = asyncio.create_task(dispatcher.start_polling(
+        bot, allowed_updates=dispatcher.resolve_used_update_types(), handle_signals=False, close_bot_session=False,
+    ))
+    stop = asyncio.create_task(stopping.wait())
+    try:
+        done, _ = await asyncio.wait({polling, stop}, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        polling.cancel()
+        stop.cancel()
+        raise
+    if polling not in done:  # stopping: let the updates being handled finish
+        try:
+            await dispatcher.stop_polling()
+        except RuntimeError:  # polling had not started yet
+            polling.cancel()
+        await asyncio.gather(polling, return_exceptions=True)
+        return True
+    stop.cancel()
+    error = None if polling.cancelled() else polling.exception()
+    if error is None:
+        return True
+    logger.error("Polling stopped with an error; the bot starts again", exc_info=error)
+    return False
 
 
 async def main() -> None:
@@ -174,25 +259,22 @@ async def main() -> None:
     db = Database(settings.db_path)
     await db.connect()
     platform: tuple[Store, AppRunner] | None = None
-    jobs: asyncio.Task | None = None
+    stopping = asyncio.Event()  # Ctrl+C, or Railway stopping the old copy during a deploy
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError, RuntimeError):  # not on Windows: Ctrl+C still works there
+            loop.add_signal_handler(sig, stopping.set)
     try:
         await seed(db, settings)
-        await prepare_bot(bot, settings)
-        me = await bot.get_me()
+        state = BotState()
         if settings.web_enabled:
-            platform = await start_platform(settings, bot, me.username or "", db)
-        if platform is not None:
-            await miniapp.apply_menu_button(bot, db, settings)
-        jobs = asyncio.create_task(miniapp.daily_loop(bot, db, settings))
-        logger.info("Bot @%s is running. Press Ctrl+C to stop.", me.username)
+            platform = await start_platform(settings, bot, state, db)
         dispatcher = create_dispatcher(db, settings, store=platform[0] if platform else None)
-        await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
+        await run_bot(bot, db, settings, dispatcher, state, stopping, with_platform=platform is not None)
     except TelegramUnauthorizedError:
         sys.exit("Telegram rejected BOT_TOKEN: it is wrong or was revoked. "
                  "Copy the current token from @BotFather → /mybots → API Token.")
     finally:
-        if jobs is not None:
-            jobs.cancel()
         if platform is not None:
             store, runner = platform
             await runner.cleanup()

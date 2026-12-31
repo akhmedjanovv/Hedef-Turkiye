@@ -630,6 +630,8 @@ STRINGS: dict[str, str] = {
     "panel_app_refused": "✖️ Вход отменён.",
     "panel_app_gone": "⌛️ Этот запрос на вход устарел. Нажмите кнопку входа через Telegram в приложении ещё раз.",
     # the platform's own address on Cloudflare (CLOUDFLARE_API_TOKEN)
+    "panel_password_set": "🔐 В учётной платформе для вас установлены логин и пароль. Если это были не вы, сразу сообщите администратору.",
+    "panel_password_cleared": "🔐 Ваш пароль в учётной платформе удалён. Теперь вход — через Telegram.",
     "cf_ready": (
         "📲 <b>Приложение учёта готово</b>\n\n"
         "Адрес: {url}\n\n"

@@ -9,13 +9,15 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from bot.config import Settings
-from web import cloudflare, miniapp, pwa
+from web import account, cloudflare, miniapp, pwa
 from web.auth import (
     APP_LOGIN_COOKIE,
     APP_LOGIN_PREFIX,
     LOGIN_TTL,
+    PASSWORD_MAX,
     SESSION_COOKIE,
     SESSION_TTL,
+    LoginGuard,
     app_login_of,
     app_login_state,
     create_app_login,
@@ -24,13 +26,28 @@ from web.auth import (
     end_session,
     finish_app_login,
     load_session,
+    normalize_login,
+    password_sign_in,
     peek_login_token,
     set_script,
     start_session,
     sync_env_admins,
 )
 from web.i18n import SCRIPTS
-from web.keys import BOT, BOT_USERNAME, DB, JINJA, LINKS, MODULES, NAV, SESSION, SETTINGS, STORE
+from web.keys import (
+    BOT,
+    BOT_STATE,
+    DB,
+    JINJA,
+    LINKS,
+    LOGIN_GUARD,
+    MODULES,
+    NAV,
+    SESSION,
+    SETTINGS,
+    STORE,
+    BotState,
+)
 from web.miniapp import CSP as MINIAPP_CSP
 from web.miniapp import is_miniapp_path
 from web.module import Module
@@ -166,13 +183,15 @@ def _set_session_cookie(response: web.StreamResponse, token: str, settings: Sett
 async def login_page(request: web.Request) -> web.Response:
     if await load_session(request.app[STORE], request.cookies.get(SESSION_COOKIE)):
         raise web.HTTPFound("/")
-    return await render(request, "login.html", {"error": "", "bot_username": request.app[BOT_USERNAME]})
+    return await render(request, "login.html",
+                        {"error": "", "login": "", "bot_username": request.app[BOT_STATE].username})
 
 
 async def _bad_link(request: web.Request) -> web.Response:
     response = await render(
         request, "login.html",
-        {"error": "Бу ҳавола эскирган ёки ишлатиб бўлинган.", "bot_username": request.app[BOT_USERNAME]},
+        {"error": "Бу ҳавола эскирган ёки ишлатиб бўлинган.", "login": "",
+         "bot_username": request.app[BOT_STATE].username},
         status=400,
     )
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -205,18 +224,48 @@ async def login_submit(request: web.Request) -> web.Response:
 # ------------------------------------------- signing in inside the installed app
 
 
-async def _login_error(request: web.Request, error: str, status: int = 200) -> web.Response:
-    response = await render(request, "login.html", {"error": error, "bot_username": request.app[BOT_USERNAME]},
-                            status=status)
+async def _login_error(request: web.Request, error: str, status: int = 200, *, login: str = "") -> web.Response:
+    response = await render(
+        request, "login.html", {"error": error, "login": login, "bot_username": request.app[BOT_STATE].username},
+        status=status,
+    )
     response.del_cookie(APP_LOGIN_COOKIE, path="/login")
     return response
+
+
+def _client_address(request: web.Request) -> str:
+    # Behind Railway (and Cloudflare) the last address the proxies added is the visitor's.
+    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
+    return forwarded or request.remote or ""
+
+
+async def password_login(request: web.Request) -> web.Response:
+    """Login and password from «Профил»: the platform without the bot."""
+    if not _same_origin(request):
+        raise web.HTTPForbidden(text="bad origin")
+    data = await request.post()
+    login = normalize_login(data.get("login"))[:64]
+    password = str(data.get("password") or "")[:PASSWORD_MAX + 1]
+    guard, address = request.app[LOGIN_GUARD], _client_address(request)
+    if guard.blocked(login, address):
+        return await _login_error(request, "Кўп марта нотўғри киритилди. 15 дақиқадан кейин уриниб кўринг ёки "
+                                           "Telegram орқали киринг.", 429, login=login)
+    result = await password_sign_in(request.app[STORE], login, password) if login and password else None
+    if result is None:
+        guard.failed(login, address)
+        return await _login_error(request, "Логин ёки пароль нотўғри.", 401, login=login)
+    guard.succeeded(login)
+    response = web.HTTPFound("/")
+    _set_session_cookie(response, result[1], request.app[SETTINGS])
+    response.del_cookie(APP_LOGIN_COOKIE, path="/login")
+    raise response
 
 
 async def app_login_start(request: web.Request) -> web.Response:
     """«Telegram орқали кириш»: a sign-in that waits for the bot; the browser keeps its secret in a cookie."""
     if not _same_origin(request):
         raise web.HTTPForbidden(text="bad origin")
-    if not request.app[BOT_USERNAME]:
+    if not request.app[BOT_STATE].username:
         return await _login_error(request, "Бот ҳозир ишламаяпти. Бир оздан кейин уриниб кўринг.", 503)
     created = await create_app_login(request.app[STORE], describe_device(request.headers.get("User-Agent", "")))
     if created is None:
@@ -245,7 +294,7 @@ async def app_login_wait(request: web.Request) -> web.Response:
             response.del_cookie(APP_LOGIN_COOKIE, path="/login")
             raise response
         state = "gone"
-    bot = request.app[BOT_USERNAME]
+    bot = request.app[BOT_STATE].username
     if state == "gone" or login is None or not bot:
         return await _login_error(request, "Кириш сўрови эскирган ёки бекор қилинган. Қайтадан бошланг.")
     start = f"{APP_LOGIN_PREFIX}{login.code}"
@@ -283,13 +332,14 @@ async def dashboard(request: web.Request) -> web.Response:
         if module.dashboard is not None:
             widgets.extend(await module.dashboard(request))
     widgets.sort(key=lambda widget: widget.order)
-    return await render(request, "dashboard.html", {"widgets": widgets})
+    problem = request.app[BOT_STATE].problem if current_user(request).is_admin else ""
+    return await render(request, "dashboard.html", {"widgets": widgets, "bot_problem": problem})
 
 
 # ------------------------------------------------------------------ set-up
 
 
-def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str = "",
+def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str | BotState = "",
                modules: Sequence[Module] | None = None, strict: bool = False, db=None) -> web.Application:
     if modules is None:
         from web.modules import MODULES as DEFAULT_MODULES
@@ -301,7 +351,9 @@ def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str 
     app[STORE] = store
     app[SETTINGS] = settings
     app[BOT] = bot
-    app[BOT_USERNAME] = bot_username
+    # A BotState from bot/main.py is filled in once Telegram answers; tests pass a plain name.
+    app[BOT_STATE] = bot_username if isinstance(bot_username, BotState) else BotState(username=bot_username)
+    app[LOGIN_GUARD] = LoginGuard()
     app[DB] = db
     app[MODULES] = list(modules)
     app[NAV] = sorted((item for module in modules for item in module.nav), key=lambda item: item.order)
@@ -316,11 +368,13 @@ def create_app(store: Store, settings: Settings, *, bot=None, bot_username: str 
     app.router.add_post("/login/app", app_login_start)
     app.router.add_get("/login/wait", app_login_wait)
     app.router.add_get("/login/wait/state", app_login_poll)
+    app.router.add_post("/login/password", password_login)
     app.router.add_get("/login/{token}", login_confirm)
     app.router.add_post("/login/{token}", login_submit)
     app.router.add_post("/logout", logout)
     app.router.add_post("/prefs/script", switch_script)
     app.router.add_get("/", dashboard)
+    account.setup(app)
     pwa.setup(app)
     for module in modules:
         module.setup(app)
@@ -353,7 +407,7 @@ async def prepare_store(store: Store, settings: Settings, modules: Sequence[Modu
     await sync_env_admins(store, admin_ids, await _bot_user_names(store, admin_ids))
 
 
-async def start_web(store: Store, settings: Settings, *, bot=None, bot_username: str = "", db=None
+async def start_web(store: Store, settings: Settings, *, bot=None, bot_username: str | BotState = "", db=None
                     ) -> web.AppRunner:
     app = create_app(store, settings, bot=bot, bot_username=bot_username, db=db)
     runner = web.AppRunner(app, access_log=None)

@@ -9,8 +9,8 @@ from pathlib import Path
 from aiohttp import web
 
 from bot.utils import today
-from web import cloudflare, money
-from web.auth import ROLES
+from web import account, cloudflare, money
+from web.auth import ROLES, WebUser, clear_password
 from web.keys import SETTINGS, STORE
 from web.modules.finance import data as finance
 from web.render import Form, flash, parse_int, redirect, render, require_admin
@@ -45,6 +45,7 @@ def setup(app: web.Application) -> None:
     routes.add_get("/settings/users", users_page)
     routes.add_post("/settings/users/new", user_new)
     routes.add_post(r"/settings/users/{id:\d+}", user_update)
+    routes.add_post(r"/settings/users/{id:\d+}/password/delete", user_password_delete)
     routes.add_get("/settings/audit", audit_page)
     routes.add_get("/settings/backup", backup)
     routes.add_get("/settings/app", app_page)
@@ -250,7 +251,8 @@ async def category_edit(request: web.Request) -> web.Response:
 async def users_page(request: web.Request, form: Form | None = None) -> web.Response:
     me = require_admin(request)
     rows = await request.app[STORE].all(
-        "SELECT * FROM web_users ORDER BY is_active DESC, role, name COLLATE NOCASE, id")
+        "SELECT u.*, p.login AS password_login FROM web_users u LEFT JOIN web_passwords p ON p.user_id = u.id"
+        " ORDER BY u.is_active DESC, u.role, u.name COLLATE NOCASE, u.id")
     return await render(request, "settings/users.html", {
         "form": form or Form({"role": "staff"}),
         "rows": rows,
@@ -276,7 +278,7 @@ async def user_new(request: web.Request) -> web.Response:
         user_id = await w.execute("INSERT INTO web_users (telegram_id, name, role, source) VALUES (?, ?, ?, 'manual')",
                                   (telegram_id, name, role))
         await w.audit(me.id, "create", "user", user_id, f"{name} · {telegram_id} · {role}")
-    await flash(request, "Қўшилди: энди у ботга /panel юбориб киради.")
+    await flash(request, "Қўшилди: у Telegram орқали киради, кейин «Профил»да ўзига пароль ўрнатиши мумкин.")
     redirect("/settings/users")
 
 
@@ -299,6 +301,21 @@ async def user_update(request: web.Request) -> web.Response:
         await w.audit(me.id, "update", "user", row["id"],
                       f"{row['name']} · {role} · {'фаол' if active else 'ўчирилган'}")
     await flash(request, SAVED)
+    redirect("/settings/users")
+
+
+async def user_password_delete(request: web.Request) -> web.Response:
+    """Take someone's login and password away (they sign in through the bot until they set a new one)."""
+    me = require_admin(request)
+    store = request.app[STORE]
+    row = await store.one("SELECT * FROM web_users WHERE id = ?", (int(request.match_info["id"]),))
+    if row is None:
+        raise web.HTTPNotFound()
+    if row["id"] == me.id:
+        redirect("/account")
+    if await clear_password(store, row["id"], by=me):
+        account.tell_in_bot(request.app, WebUser.from_row(row), "panel_password_cleared")
+        await flash(request, "Пароль ўчирилди: у энди Telegram орқали киради.")
     redirect("/settings/users")
 
 

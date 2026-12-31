@@ -1,11 +1,14 @@
-"""Signing in through the bot, sessions and roles.
+"""Signing in, sessions and roles.
 
 Someone on the team sends /panel to the bot and gets a one-time link that works for 10 minutes.
-Opening it signs that browser in for 30 days. Nobody has a password to forget or leak.
+Opening it signs that browser in for 30 days.
 
 The app installed on a phone keeps its own cookies (an iPhone does not share them with Safari),
 so it signs in the other way round: it shows a button that opens the bot with a one-time code,
 the person confirms in the bot, and the app that asked gets the session.
+
+Without the bot: anyone who signed in once can set a login and password in «Профил» and use them
+from then on (passwords are kept as scrypt hashes; wrong ones are limited by LoginGuard).
 
 Bot admins (ADMIN_IDS) are always admins here; admins add the rest by Telegram ID in
 «Созламалар → Фойдаланувчилар».
@@ -13,16 +16,22 @@ Bot admins (ADMIN_IDS) are always admins here; admins add the rest by Telegram I
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import functools
 import hashlib
 import hmac
 import json
 import re
 import secrets
+import time
+import unicodedata
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from bot.translit import cyr_to_lat
 from web.store import Store, Writer, db_time, utc_now
 
 ROLES = {"admin": "Админ", "staff": "Ходим"}
@@ -168,7 +177,7 @@ async def start_session(store: Store, token: str) -> tuple[WebUser, str] | None:
     return user, session_token
 
 
-async def _open_session(w: Writer, user: WebUser) -> str:
+async def _open_session(w: Writer, user: WebUser, how: str = "") -> str:
     now = utc_now()
     session_token = secrets.token_urlsafe(32)
     await w.execute(
@@ -177,7 +186,7 @@ async def _open_session(w: Writer, user: WebUser) -> str:
     )
     await w.execute("UPDATE web_users SET last_login = ? WHERE id = ?", (db_time(now), user.id))
     await w.execute("DELETE FROM web_sessions WHERE expires_at < ?", (db_time(now),))
-    await w.audit(user.id, "login", "user", user.id)
+    await w.audit(user.id, "login", "user", user.id, how)
     return session_token
 
 
@@ -342,3 +351,170 @@ def csrf_ok(session: Session, value: object) -> bool:
 
 async def set_script(store: Store, user: WebUser, script: str) -> None:
     await store.execute("UPDATE web_users SET script = ? WHERE id = ?", (script, user.id))
+
+
+# ------------------------------------------------- login and password (no bot needed)
+
+LOGIN_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,31}")
+PASSWORD_MIN = 8
+PASSWORD_MAX = 128
+_SCRYPT = (2**14, 8, 1)  # n, r, p: about 16 MB and a few dozen milliseconds per check
+_EASY_PASSWORDS = frozenset({
+    "12345678", "123456789", "1234567890", "87654321", "11111111", "00000000", "12341234", "11223344",
+    "password", "password1", "qwertyui", "qwerty12", "qwerty123", "asdfghjk", "iloveyou", "admin123",
+    "parol123", "hedef123", "istanbul", "turkiye1", "uzbekistan",
+})
+
+
+@dataclass
+class PasswordInfo:
+    login: str
+    set_at: str
+
+
+def normalize_login(text: object) -> str:
+    return str(text or "").strip().lower()
+
+
+def suggest_login(name: str) -> str:
+    """«Али Валиев» → «ali.valiev»: a first suggestion in the «Профил» form."""
+    text = unicodedata.normalize("NFKD", cyr_to_lat(name).lower()).encode("ascii", "ignore").decode()
+    text = re.sub(r"[^a-z0-9]+", ".", text).strip(".")[:32].rstrip(".")
+    return text if LOGIN_PATTERN.fullmatch(text) else ""
+
+
+def login_problem(login: str) -> str | None:
+    if not LOGIN_PATTERN.fullmatch(login):
+        return "Логин 3–32 белги бўлсин: лотин ҳарфлари, рақамлар, нуқта, «-» ёки «_»."
+    return None
+
+
+def password_problem(login: str, password: str, repeat: str) -> str | None:
+    if len(password) < PASSWORD_MIN:
+        return "Пароль камида 8 белгидан иборат бўлсин."
+    if len(password) > PASSWORD_MAX:
+        return "Пароль жуда узун."
+    lowered = password.lower()
+    # The login plus a few characters ("ali2026") is easy to guess; "Malika-2026" next to "ali" is not.
+    mostly_login = bool(login) and login in lowered and len(lowered) - len(login) < 6
+    if lowered in _EASY_PASSWORDS or mostly_login or len(set(password)) < 4:
+        return "Бу пароль жуда осон топилади. Бошқасини ўйлаб топинг."
+    if password != repeat:
+        return "Иккала пароль бир хил эмас."
+    return None
+
+
+def _same_text(password: str) -> bytes:
+    # A phone and a computer may write the same letter in two Unicode ways: compare one form.
+    return unicodedata.normalize("NFC", password).encode()
+
+
+def _hash_password(password: str) -> str:
+    n, r, p = _SCRYPT
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(_same_text(password), salt=salt, n=n, r=r, p=p, dklen=32)
+    return "$".join(("scrypt", str(n), str(r), str(p), base64.b64encode(salt).decode(),
+                     base64.b64encode(digest).decode()))
+
+
+def _password_matches(password: str, stored: str) -> bool:
+    try:
+        kind, n, r, p, salt, digest = stored.split("$")
+        if kind != "scrypt":
+            return False
+        expected = base64.b64decode(digest)
+        actual = hashlib.scrypt(_same_text(password), salt=base64.b64decode(salt), n=int(n), r=int(r), p=int(p),
+                                dklen=len(expected))
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(actual, expected)
+
+
+@functools.cache
+def _stand_in_hash() -> str:
+    """Checked when the login does not exist, so a wrong login takes as long as a wrong password."""
+    return _hash_password(secrets.token_urlsafe(16))
+
+
+async def password_info(store: Store, user_id: int) -> PasswordInfo | None:
+    row = await store.one("SELECT login, set_at FROM web_passwords WHERE user_id = ?", (user_id,))
+    return PasswordInfo(login=row["login"], set_at=row["set_at"]) if row else None
+
+
+async def set_password(store: Store, user: WebUser, login: str, password: str, *, by: WebUser) -> bool:
+    """Give ``user`` this login and password; False when somebody else already has the login."""
+    hashed = await asyncio.to_thread(_hash_password, password)
+    async with store.write() as w:
+        if await w.one("SELECT 1 FROM web_passwords WHERE login = ? AND user_id != ?", (login, user.id)):
+            return False
+        await w.execute(
+            "INSERT INTO web_passwords (user_id, login, password_hash, set_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(user_id) DO UPDATE SET login = excluded.login, password_hash = excluded.password_hash,"
+            " set_at = excluded.set_at",
+            (user.id, login, hashed, db_time(utc_now())),
+        )
+        await w.audit(by.id, "password", "user", user.id, login)
+    return True
+
+
+async def clear_password(store: Store, user_id: int, *, by: WebUser) -> bool:
+    """Remove a login and password (the person signs in through the bot again). False if there was none."""
+    async with store.write() as w:
+        row = await w.one("SELECT login FROM web_passwords WHERE user_id = ?", (user_id,))
+        if row is None:
+            return False
+        await w.execute("DELETE FROM web_passwords WHERE user_id = ?", (user_id,))
+        await w.audit(by.id, "password_clear", "user", user_id, row["login"])
+    return True
+
+
+async def password_sign_in(store: Store, login: str, password: str) -> tuple[WebUser, str] | None:
+    row = await store.one(
+        f"SELECT {_USER_COLUMNS}, p.password_hash FROM web_passwords p JOIN web_users u ON u.id = p.user_id"
+        " WHERE p.login = ? AND u.is_active = 1",
+        (login,),
+    )
+    stored = row["password_hash"] if row else _stand_in_hash()
+    if not await asyncio.to_thread(_password_matches, password, stored) or row is None:
+        return None
+    user = WebUser.from_row(row)
+    async with store.write() as w:
+        session_token = await _open_session(w, user, "пароль")
+    return user, session_token
+
+
+class LoginGuard:
+    """Wrong passwords: after 5 for one login or 20 from one address in 15 minutes, that login or
+    address waits; after 200 in all, password sign-in pauses for everyone (Telegram still works)."""
+
+    WINDOW = 15 * 60
+    PER_LOGIN = 5
+    PER_ADDRESS = 20
+    IN_ALL = 200
+
+    def __init__(self) -> None:
+        self._failures: dict[str, list[float]] = {}
+
+    def _count(self, key: str, now: float) -> int:
+        times = [moment for moment in self._failures.get(key, ()) if now - moment < self.WINDOW]
+        if times:
+            self._failures[key] = times
+        else:
+            self._failures.pop(key, None)
+        return len(times)
+
+    def blocked(self, login: str, address: str, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        return (self._count("*", now) >= self.IN_ALL or self._count(f"l:{login}", now) >= self.PER_LOGIN
+                or self._count(f"a:{address}", now) >= self.PER_ADDRESS)
+
+    def failed(self, login: str, address: str, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        if len(self._failures) > 4 * self.IN_ALL:  # forget what is older than the window
+            for key in list(self._failures):
+                self._count(key, now)
+        for key in ("*", f"l:{login}", f"a:{address}"):
+            self._failures.setdefault(key, []).append(now)
+
+    def succeeded(self, login: str) -> None:
+        self._failures.pop(f"l:{login}", None)
