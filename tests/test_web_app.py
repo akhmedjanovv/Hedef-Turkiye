@@ -59,9 +59,13 @@ async def test_the_offline_page_and_the_install_banner(web):
                  '<b>Hedef Global Group</b>', 'name="apple-mobile-web-app-title" content="Hedef Global Group"',
                  'name="theme-color" content="#0F1B2D"', "viewport-fit=cover", "data-install hidden"):
         assert sign_in.has(part), part
+    # Android: the menu items when Chrome does not offer «Install» itself, and a way out of Telegram's browser
+    for part in ('data-install-for="android"', "Add to Home screen", 'data-install-for="inapp"',
+                 "data-open-chrome", "Chrome&#39;да очиш", "data-copy-link", "Ҳаволани нусхалаш"):
+        assert sign_in.has(part), part
     await web.login()
     home = await web.get("/")
-    assert home.has("data-install hidden", "Иловани телефонга ўрнатинг")
+    assert home.has("data-install hidden", "Иловани телефонга ўрнатинг", "data-open-chrome")
 
 
 async def test_the_app_signs_in_through_the_bot(web):

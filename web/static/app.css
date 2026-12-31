@@ -253,6 +253,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); outline:
 .install-text { flex: 1; min-width: 0; }
 .install-text b { color: var(--ink); }
 .install-text p { margin: 2px 0 0; }
+.install-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.install-copied { color: var(--in); font-weight: 600; }
+.offscreen { position: fixed; top: 0; left: -9999px; opacity: 0; }
 .icon-inline { width: 16px; height: 16px; vertical-align: -3px; }
 .install-close { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; }
 .install-close:hover { background: var(--bg); color: var(--ink); }

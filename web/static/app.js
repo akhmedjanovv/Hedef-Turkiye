@@ -151,7 +151,7 @@
     });
   }
 
-  // «Install the app»: Chrome offers it itself; an iPhone needs Safari's «Share» menu.
+  // «Install the app»: Chrome may offer it itself; otherwise the banner says which menu item to tap.
   var banner = document.querySelector("[data-install]");
   var HIDE_KEY = "hisob-install-hidden-until";
   function hiddenByPerson() {
@@ -159,12 +159,29 @@
   }
   if (banner && !standalone && !hiddenByPerson()) {
     var installButton = banner.querySelector("[data-install-button]");
+    var openChrome = banner.querySelector("[data-open-chrome]");
+    var copyLink = banner.querySelector("[data-copy-link]");
+    var copied = banner.querySelector("[data-copied]");
+    var isAndroid = /Android/.test(ua);
+    // Apps' own browsers (Telegram, Instagram...) cannot install: the page must be opened in Chrome or Safari.
+    var inAppBrowser = /Telegram|Instagram|FBAN|FBAV|Line\/|; wv\)/.test(ua) || (isIos && !/Safari\//.test(ua));
+    var isChrome = isAndroid && /Chrome\/\d/.test(ua) && !/SamsungBrowser|YaBrowser|MiuiBrowser|OPR\/|EdgA|Firefox/.test(ua);
+    var home = window.location.origin + "/";
     var deferredPrompt = null;
     var showBanner = function (kind) {
       banner.querySelectorAll("[data-install-for]").forEach(function (text) {
         text.hidden = text.getAttribute("data-install-for") !== kind;
       });
+      banner.querySelectorAll("[data-on]").forEach(function (part) {
+        part.hidden = part.getAttribute("data-on") !== (isIos ? "ios" : "android");
+      });
       installButton.hidden = kind !== "prompt";
+      // In Telegram's browser (or Samsung's, Yandex's...) one tap opens the platform in Chrome.
+      openChrome.hidden = !(isAndroid && kind !== "prompt" && (inAppBrowser || !isChrome));
+      copyLink.hidden = kind !== "inapp";
+      openChrome.parentNode.hidden = openChrome.hidden && copyLink.hidden;
+      // Telegram may show the page in a Chrome tab of its own: its menu has «Open in Chrome», not «Install».
+      banner.querySelector("[data-chrome-hint]").hidden = !(isChrome && !inAppBrowser);
       if (kind === "prompt" && !/Android|iPhone|iPad|Mobile/.test(ua)) {
         var title = banner.querySelector("[data-install-title]");
         title.textContent = title.getAttribute("data-install-title");  // Chrome or Edge on a computer
@@ -185,21 +202,52 @@
       });
     });
     window.addEventListener("appinstalled", function () { banner.hidden = true; });
+    // Android opens an «intent:» address in the app it names: here Chrome, with the platform's home page.
+    var url = new URL(home);
+    openChrome.href = "intent://" + url.host + url.pathname + "#Intent;scheme=" + url.protocol.replace(":", "") +
+      ";package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(home) + ";end";
+    copyLink.addEventListener("click", function () {
+      var done = function () { copied.hidden = false; };
+      var byHand = function () {  // an app's browser may not allow the clipboard
+        var field = document.createElement("textarea");
+        field.value = home;
+        field.setAttribute("readonly", "");
+        field.className = "offscreen";
+        document.body.appendChild(field);
+        field.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        field.remove();
+        if (ok) { done(); } else { window.prompt("", home); }
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(home).then(done, byHand);
+      } else {
+        byHand();
+      }
+    });
     banner.querySelector("[data-install-close]").addEventListener("click", function () {
       banner.hidden = true;
       try { window.localStorage.setItem(HIDE_KEY, String(Date.now() + 14 * 24 * 3600 * 1000)); } catch (e) {}
     });
-    // Apps' own browsers (Telegram, Instagram...) cannot install: the page must be opened in Safari or Chrome.
-    var inAppBrowser = /Telegram|Instagram|FBAN|FBAV|Line\/|; wv\)/.test(ua) || (isIos && !/Safari\//.test(ua));
+    // Menu items as the phone shows them: English unless the phone speaks Russian or Turkish.
+    var lang = (navigator.language || "").toLowerCase();
+    var labels = lang.indexOf("ru") === 0
+      ? [["[data-a2hs]", "На экран «Домой»"], ["[data-install-app]", "Установить приложение"],
+        ["[data-add-home]", "Добавить на главный экран"], ["[data-open-in-chrome]", "Открыть в Chrome"]]
+      : lang.indexOf("tr") === 0
+        ? [["[data-a2hs]", "Ana Ekrana Ekle"], ["[data-install-app]", "Uygulamayı yükle"], ["[data-add-home]", "Ana ekrana ekle"],
+          ["[data-open-in-chrome]", "Chrome'da aç"]]
+        : [];
+    labels.forEach(function (pair) {
+      banner.querySelectorAll(pair[0]).forEach(function (item) { item.textContent = pair[1]; });
+    });
     if (inAppBrowser) {
-      showBanner("browser");
+      showBanner("inapp");
     } else if (isIos) {
-      var lang = (navigator.language || "").toLowerCase();
-      var label = lang.indexOf("ru") === 0 ? "На экран «Домой»" : lang.indexOf("tr") === 0 ? "Ana Ekrana Ekle" : "";
-      if (label) {
-        banner.querySelectorAll("[data-a2hs]").forEach(function (item) { item.textContent = label; });
-      }
       showBanner("ios");
+    } else if (isAndroid && !deferredPrompt) {
+      showBanner("android");  // Chrome may still offer its own «Install» later: then the button replaces this
     }
   }
 

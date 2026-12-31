@@ -10,7 +10,16 @@
     <p class="small muted" data-install-for="prompt" hidden>{{ _("Ҳисоб-китоб экранда алоҳида илова бўлиб туради ва бир босишда очилади.") }}</p>
     {# The menu item is written as the phone shows it (static/app.js picks Russian or Turkish by the phone's language). #}
     <p class="small muted" data-install-for="ios" hidden>{{ _("Safari'да") }} {{ icon('share', 'icon icon-inline') }} {{ _("«Улашиш» тугмасини босинг (у «⋯» менюсида ҳам бўлиши мумкин), кейин") }} «<span data-a2hs>Add to Home Screen</span>»{{ _("ни танланг.") }}</p>
-    <p class="small muted" data-install-for="browser" hidden>{{ _("Ўрнатиш учун шу саҳифани Safari (iPhone) ёки Chrome'да (Android) очинг.") }}</p>
+    <p class="small muted" data-install-for="android" hidden>{{ _("Браузер менюсини") }} <b>⋮</b> {{ _("очинг ва") }} «<span data-install-app>Install app</span>» {{ _("ёки") }} «<span data-add-home>Add to Home screen</span>»{{ _("ни танланг.") }}
+      <span data-chrome-hint>{{ _("Менюда бундай банд бўлмаса, аввал") }} «<span data-open-in-chrome>Open in Chrome</span>»{{ _("ни танланг.") }}</span></p>
+    <p class="small muted" data-install-for="inapp" hidden>{{ _("Бу саҳифа Telegram ёки бошқа илова ичида очилган, у ердан ўрнатиб бўлмайди.") }}
+      <span data-on="android">{{ _("Пастдаги тугма билан Chrome'да очинг (ёки юқоридаги ⋮ менюсидан браузерда очинг).") }}</span>
+      <span data-on="ios">{{ _("Ҳаволани нусхалаб, Safari'да очинг.") }}</span></p>
+    <div class="install-actions" data-install-actions hidden>
+      <a class="btn btn-primary btn-small" href="/" data-open-chrome hidden>{{ _("Chrome'да очиш") }}</a>
+      <button class="btn btn-light btn-small" type="button" data-copy-link hidden>{{ _("Ҳаволани нусхалаш") }}</button>
+      <span class="small install-copied" data-copied role="status" hidden>{{ _("Нусхаланди: браузерни очиб, манзил қаторига қўйинг.") }}</span>
+    </div>
   </div>
   <button class="btn btn-primary" type="button" data-install-button hidden>{{ _("Ўрнатиш") }}</button>
   <button class="install-close" type="button" data-install-close aria-label="{{ _('Ёпиш') }}">{{ icon('close') }}</button>
