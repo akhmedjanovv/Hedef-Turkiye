@@ -20,6 +20,7 @@ from web.auth import Session, WebUser, push_flash, take_flash
 from web.i18n import Translate, day_label, month_label, translator, weekday_label
 from web.keys import JINJA, NAV, SESSION, STORE
 from web.module import NavItem
+from web.sections import hidden_paths
 from web.store import DB_TIME
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -165,11 +166,12 @@ def local_path(value: object, default: str) -> str:
     return default
 
 
-def nav_items(request: web.Request, user: WebUser | None) -> list[dict[str, Any]]:
+def nav_items(request: web.Request, user: WebUser | None, hidden: frozenset[str] = frozenset()
+              ) -> list[dict[str, Any]]:
     if user is None:
         return []
     items = [HOME, *request.app[NAV]]
-    visible = [item for item in items if user.is_admin or not item.admin_only]
+    visible = [item for item in items if (user.is_admin or not item.admin_only) and item.path not in hidden]
     path = request.path
     active = max(
         (item for item in visible if path == item.path or (item.path != "/" and path.startswith(item.path))),
@@ -190,7 +192,7 @@ async def render(request: web.Request, template: str, context: Mapping[str, Any]
         "user": user,
         "csrf": session.csrf if session else "",
         "_": gettext,
-        "nav": nav_items(request, user),
+        "nav": nav_items(request, user, await hidden_paths(request.app[STORE]) if user else frozenset()),
         "flashes": flashes,
         "brand": COMPANY_NAME,
         "path": request.path,

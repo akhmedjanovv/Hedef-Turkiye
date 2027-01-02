@@ -52,6 +52,7 @@ from web.miniapp import CSP as MINIAPP_CSP
 from web.miniapp import is_miniapp_path
 from web.module import Module
 from web.render import WEB_DIR, current_session, current_user, local_path, make_env, render
+from web.sections import hidden_paths
 from web.store import Store
 
 logger = logging.getLogger(__name__)
@@ -328,7 +329,10 @@ async def switch_script(request: web.Request) -> web.Response:
 
 async def dashboard(request: web.Request) -> web.Response:
     widgets = []
+    hidden = await hidden_paths(request.app[STORE])
     for module in request.app[MODULES]:
+        if module.nav and all(item.path in hidden for item in module.nav):
+            continue  # taken off the menu in «Созламалар → Бўлимлар»: its cards go too
         if module.dashboard is not None:
             widgets.extend(await module.dashboard(request))
     widgets.sort(key=lambda widget: widget.order)

@@ -39,6 +39,8 @@ async def test_contract_schedule_and_debts(admin):
     assert len(re.findall(r"<tr>|<tr class", page.text)) == 7  # header + 6 months
     listing = await admin.get("/rent")
     assert listing.has("Fatih, Aksaray 2+1", "Мижозлар қарзи, USD", "1 000 $")
+    assert not (await admin.get("/")).has("Ижара тўловлари")  # the section is off the menu by default
+    await admin.post("/settings/sections", {"show": "/rent"})
     home = await admin.get("/")
     assert home.has("Ижара тўловлари", "Кечикканлар", "Bekzod")
 

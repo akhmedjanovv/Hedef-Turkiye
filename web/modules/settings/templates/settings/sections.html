@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ _("Бўлимлар") }}{% endblock %}
+{% block content %}
+{% include "settings/_tabs.html" %}
+<section class="card form-card">
+  <h2>{{ _("Менюдаги бўлимлар") }}</h2>
+  <p class="muted">{{ _("Ишлатилмайдиган бўлимни менюдан олиб ташланг: белгини олиб, «Сақлаш»ни босинг. Маълумотлари ўчмайди, белгини қайта қўйсангиз, бўлим ҳаммаси билан қайтади.") }}</p>
+  <form method="post" action="/settings/sections" class="mt-s">
+    {{ m.csrf_input() }}
+    <ul class="list-plain section-list">
+      {% for item in sections %}
+      <li>
+        <label class="check">
+          <input type="checkbox" name="show" value="{{ item.path }}"{% if item.path not in hidden %} checked{% endif %}>
+          <span><b>{{ _(item.title) }}</b><span class="field-hint">{{ _(item.about) }}</span></span>
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="form-actions"><button class="btn btn-primary">{{ icon('check') }} {{ _("Сақлаш") }}</button></div>
+  </form>
+</section>
+{% endblock %}

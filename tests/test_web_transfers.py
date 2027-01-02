@@ -30,6 +30,8 @@ async def test_ride_payments_and_profit(admin):
     assert (job["time"], job["price"], job["driver_cost"], job["status"]) == ("09:05", 6000, 3500, "planned")
     driver = await admin.one("SELECT * FROM contacts WHERE name = 'Murat'")
     assert driver["kind"] == "driver"
+    assert not (await admin.get("/")).has("IST → Fatih")  # the section is off the menu by default
+    await admin.post("/settings/sections", {"show": "/transfers"})
     home = await admin.get("/")
     assert home.has("Трансферлар", "Эртага", "IST → Fatih")
 

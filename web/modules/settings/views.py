@@ -11,9 +11,10 @@ from aiohttp import web
 from bot.utils import today
 from web import account, cloudflare, money
 from web.auth import ROLES, WebUser, clear_password
-from web.keys import SETTINGS, STORE
+from web.keys import NAV, SETTINGS, STORE
 from web.modules.finance import data as finance
 from web.render import Form, flash, parse_int, redirect, render, require_admin
+from web.sections import hidden_paths, save_hidden
 from web.store import db_time, utc_now
 
 SAVED = "Сақланди"
@@ -49,6 +50,8 @@ def setup(app: web.Application) -> None:
     routes.add_get("/settings/audit", audit_page)
     routes.add_get("/settings/backup", backup)
     routes.add_get("/settings/app", app_page)
+    routes.add_get("/settings/sections", sections_page)
+    routes.add_post("/settings/sections", sections_save)
 
 
 async def settings_home(request: web.Request) -> web.Response:
@@ -317,6 +320,26 @@ async def user_password_delete(request: web.Request) -> web.Response:
         account.tell_in_bot(request.app, WebUser.from_row(row), "panel_password_cleared")
         await flash(request, "Пароль ўчирилди: у энди Telegram орқали киради.")
     redirect("/settings/users")
+
+
+# ------------------------------------------------------------------ sections
+
+
+async def sections_page(request: web.Request) -> web.Response:
+    require_admin(request)
+    return await render(request, "settings/sections.html", {
+        "sections": [item for item in request.app[NAV] if item.optional],
+        "hidden": await hidden_paths(request.app[STORE]),
+    })
+
+
+async def sections_save(request: web.Request) -> web.Response:
+    me = require_admin(request)
+    shown = set((await request.post()).getall("show", []))
+    optional = [item.path for item in request.app[NAV] if item.optional]
+    await save_hidden(request.app[STORE], [path for path in optional if path not in shown], me.id)
+    await flash(request, "Сақланди.")
+    redirect("/settings/sections")
 
 
 # ------------------------------------------------------------------ journal

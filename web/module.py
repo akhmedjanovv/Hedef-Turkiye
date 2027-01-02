@@ -32,6 +32,9 @@ class NavItem:
     icon: str  # a name from templates/icons.html
     order: int = 100
     admin_only: bool = False
+    # An admin may take it off the menu in «Созламалар → Бўлимлар» (``about`` is shown there).
+    optional: bool = False
+    about: str = ""
 
 
 @dataclass(frozen=True)

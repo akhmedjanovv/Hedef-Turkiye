@@ -15,7 +15,8 @@ MODULE = Module(
     nav=(
         NavItem("/tx", "Кирим-чиқим", "list", order=20),
         NavItem("/accounts", "Кассалар", "wallet", order=30),
-        NavItem("/contacts", "Контактлар", "users", order=60),
+        NavItem("/contacts", "Контактлар", "users", order=60, optional=True,
+                about="Мижозлар, уй эгалари ва ҳайдовчилар рўйхати. Кирим-чиқимда контакт танлаш ишлайверади."),
     ),
     templates=Path(__file__).resolve().parent / "templates",
     dashboard=views.dashboard,
