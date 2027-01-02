@@ -16,7 +16,7 @@ from web.keys import MODULES, STORE
 from web.module import Debt
 from web.modules.finance import data as finance
 from web.periods import PRESETS, add_months, month_end, month_start, parse_month, period_from_query
-from web.render import render
+from web.render import render, url
 from web.store import Store
 
 # Lines of business. Money linked to a contract or a ride belongs to that line; other money by category.
@@ -176,10 +176,17 @@ async def profit_page(request: web.Request) -> web.Response:
     period = period_from_query(request.query, day)
     trend_end = min(parse_month(request.query.get("trend"), min(period.end or day, day)), month_start(day))
     later = add_months(trend_end, 12)
+    # «Ким қанча чиқим қилди»: each person links to their expenses in the list, for the same period
+    same_period = ({"from": request.query.get("from", ""), "to": request.query.get("to", "")}
+                   if period.preset == "custom" else {"period": period.preset})
+    spenders = await finance.spending_by_person(store, period.start, period.end)
     return await render(request, "reports/profit.html", {
         "period": period,
         "presets": PRESETS,
         "report": await profit_report(store, period.start, period.end),
+        "spenders": spenders,
+        "spender_links": {row.person_id: url("/tx", kind="out", spent_by=row.person_id, **same_period)
+                          for row in spenders if row.person_id},
         "trend": await month_trend(store, trend_end),
         "trend_earlier": f"{add_months(trend_end, -12):%Y-%m}",
         "trend_later": f"{later:%Y-%m}" if later <= month_start(day) else "",

@@ -15,6 +15,7 @@
       </a>
       <div class="meta">
         {% if not (group_days is defined and group_days) %}<span class="nowrap">{{ tx.day|day }}</span>{% endif %}
+        {% if tx.kind == 'out' and tx.spent_by %}<span class="tx-who" title="{{ _('Ким чиқим қилди') }}">{{ icon('user') }} {{ tx.spender }}</span>{% endif %}
         <span>{{ tx.account_name }}</span>
         {% if tx.contact_name %}<a href="/contacts/{{ tx.contact_id }}">{{ tx.contact_name }}</a>{% endif %}
         {% if link %}<a href="{{ link.url }}">{{ link.title }}</a>{% endif %}

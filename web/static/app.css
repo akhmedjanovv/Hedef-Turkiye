@@ -253,6 +253,19 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); outline:
 .install-text { flex: 1; min-width: 0; }
 .install-text b { color: var(--ink); }
 .install-text p { margin: 2px 0 0; }
+.choice { min-width: 0; margin: 0; padding: 0; border: 0; }
+.choice legend { margin: 0 0 6px; padding: 0; }
+.choice-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-chip { position: relative; }
+.choice-chip input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.choice-chip span { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 16px 8px 12px; border: 1px solid var(--field); border-radius: 999px; background: #fff; color: var(--text); font-weight: 600; cursor: pointer; }
+.choice-chip .icon { width: 18px; height: 18px; color: var(--muted); }
+.choice-chip input:checked + span { border-color: var(--out); background: var(--out-soft); color: var(--out); box-shadow: inset 0 0 0 1px var(--out); }
+.choice-chip input:checked + span .icon { color: var(--out); }
+.choice-chip input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.tx-who { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); font-weight: 600; }
+.tx-who .icon { width: 14px; height: 14px; }
+.person-list .cat-name .icon { width: 16px; height: 16px; vertical-align: -3px; color: var(--muted); }
 .install-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .install-copied { color: var(--in); font-weight: 600; }
 .offscreen { position: fixed; top: 0; left: -9999px; opacity: 0; }

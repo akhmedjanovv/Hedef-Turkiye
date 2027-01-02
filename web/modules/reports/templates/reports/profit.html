@@ -70,6 +70,25 @@
   {% endfor %}
 </div>
 
+{% if spenders %}
+<section class="card mt">
+  <div class="card-head"><h2>{{ _("Ким қанча чиқим қилди") }}</h2><span class="amount">{{ money(report.total_expense, base) }}</span></div>
+  <ul class="cat-list person-list">
+    {% for row in spenders %}
+    <li>
+      <span class="cat-name">
+        {%- if row.person_id %}{{ icon('user') }} <a href="{{ spender_links[row.person_id] }}">{{ row.name }}</a>
+        {%- else %}<span class="muted">{{ _("Белгиланмаган") }}</span>{% endif %}
+        <span class="muted small">· {{ row.count }}</span></span>
+      <span class="amount">{{ money(row.total, base) }}</span>
+      {{ v.bar(row.share, 'out', (row.name or _("Белгиланмаган")) ~ ": " ~ money(row.total, base)) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if spenders|selectattr('person_id', 'none')|list %}<p class="muted small mt-s">{{ _("«Белгиланмаган» — ким қилгани ёзилмаган эски чиқимлар. Чиқимни очиб, одамни танласангиз, ўшанга ўтади.") }}</p>{% endif %}
+</section>
+{% endif %}
+
 {% if report.other_in or report.other_out %}
 <section class="card mt">
   <h2>{{ _("Фойдага кирмайдиган пул") }}</h2>

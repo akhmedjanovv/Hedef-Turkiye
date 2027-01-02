@@ -125,6 +125,7 @@ def _tx_filter(request: web.Request) -> tuple[data.TxFilter, Period]:
         account_id=parse_int(query.get("account")),
         category_id=parse_int(query.get("category")),
         contact_id=parse_int(query.get("contact")),
+        spent_by=parse_int(query.get("spent_by")),
         kind=kind if kind in ("in", "out", "move") else "",
         query=" ".join(query.get("q", "").split())[:100],
     )
@@ -156,7 +157,8 @@ async def tx_list(request: web.Request) -> web.Response:
             (gettext("Чиқим"), [(c.id, gettext(c.name)) for c in categories if c.direction == "out"]),
         ],
         "contact": await data.get_contact(store, flt.contact_id),
-        "filtered": bool(flt.account_id or flt.category_id or flt.contact_id or flt.kind or flt.query),
+        "people": await data.list_people(store, include=[flt.spent_by]),
+        "filtered": bool(flt.account_id or flt.category_id or flt.contact_id or flt.spent_by or flt.kind or flt.query),
         "export_url": url("/tx/export.csv", **{key: value for key, value in request.query.items() if key != "page"}),
     })
 
@@ -178,7 +180,7 @@ async def tx_export(request: web.Request) -> web.Response:
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
     writer.writerow([gettext(title) for title in (
         "Сана", "Тури", "Касса", "Сумма", "Валюта", "Курс", f"Сумма ({base})", "Категория", "Контакт", "Изоҳ",
-        "Ҳужжат", "Киритди",
+        "Ҳужжат", "Чиқим қилган", "Киритди",
     )])
     for tx in txs:
         signed = tx.amount if tx.kind in data.INCOMING else -tx.amount
@@ -192,7 +194,7 @@ async def tx_export(request: web.Request) -> web.Response:
             tx.day.strftime("%d.%m.%Y"), kind, _csv_cell(tx.account_name), money.plain_amount(signed), tx.currency,
             money.rate_input(tx.rate), money.plain_amount(signed_base), _csv_cell(category),
             _csv_cell(tx.contact_name), _csv_cell(tx.note), _csv_cell(link.title if link else ""),
-            _csv_cell(tx.author),
+            _csv_cell(tx.spender if tx.spent_by else ""), _csv_cell(tx.author),
         ])
     start = period.start.isoformat() if period.start else "boshi"
     end = period.end.isoformat() if period.end else today().isoformat()
@@ -241,13 +243,13 @@ async def _tx_start_values(request: web.Request, tx: data.Tx | None,
         values.update(
             kind=tx.kind, day=tx.day.isoformat(), account_id=str(tx.account_id),
             amount=money.amount_input(tx.amount), category_id=str(tx.category_id or ""),
-            contact=str(tx.contact_id or ""), note=tx.note, link=tx.link_raw,
+            contact=str(tx.contact_id or ""), note=tx.note, link=tx.link_raw, spent_by=str(tx.spent_by or ""),
             link_amount=money.amount_input(tx.link_amount) if tx.link_amount and tx.link_amount != tx.amount else "",
         )
         return values
     store = request.app[STORE]
     kind = query.get("kind") if query.get("kind") in ("in", "out") else "in"
-    values.update(kind=kind, day=today().isoformat())
+    values.update(kind=kind, day=today().isoformat(), spent_by=str(current_user(request).id))
     link = await resolve_link(request, query.get("link", ""))
     accounts = await data.list_accounts(store)
     account = next((item for item in accounts if str(item.id) == query.get("account")), None)
@@ -309,6 +311,12 @@ async def _save_tx(request: web.Request, form: Form, tx: data.Tx | None, kind: s
         category = None
     contact = await read_contact(request, form, "contact", kind="client" if kind == "in" else "other")
     note = form.text("note", max_len=1000)
+    spent_by = None
+    if kind == "out" and form.raw("spent_by"):
+        spent_by = form.ident("spent_by")
+        people = await data.list_people(store, include=[tx.spent_by if tx else None])
+        if spent_by not in {person.id for person in people}:
+            form.error("spent_by", "Рўйхатдан танланг")
     if form.raw("link") and link is None:
         form.error("link", "Бу тўлов боғланган ҳужжат топилмади")
     rate = _rate_for(form, "account_id", account, rates, tx)
@@ -328,6 +336,7 @@ async def _save_tx(request: web.Request, form: Form, tx: data.Tx | None, kind: s
     entry = data.TxInput(
         day=day, kind=kind, account=account, amount=amount, rate=rate, category_id=category.id, contact=contact,
         note=note, link_type=link[0] if link else None, link_id=link[1] if link else None, link_amount=link_amount,
+        spent_by=spent_by,
     )
     async with store.write() as w:
         return await data.save_tx(w, entry, current_user(request).id, tx.id if tx else None)
@@ -361,6 +370,7 @@ async def _render_tx_form(request: web.Request, form: Form, tx: data.Tx | None, 
         "link_differs": bool(link and chosen and chosen.currency != link.currency),
         "category_options": [(category.id, gettext(category.name)) for category in categories],
         "contacts": await picker_contacts(request, current=parse_int(form.raw("contact"))),
+        "people": await data.list_people(store, include=[tx.spent_by if tx else None]) if kind == "out" else [],
         "contact_kinds": [(code, gettext(label)) for code, label in data.CONTACT_KINDS.items()],
         "new_contact_kind": "client" if kind == "in" else "other",
         "rates_json": _rates_json(rates),

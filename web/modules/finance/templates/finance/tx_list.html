@@ -34,6 +34,13 @@
       <option value="out"{% if flt.kind == 'out' %} selected{% endif %}>{{ _("Чиқим") }}</option>
       <option value="move"{% if flt.kind == 'move' %} selected{% endif %}>{{ _("Ўтказма") }}</option>
     </select></label>
+  {% if people %}
+  <label class="field"><span class="field-label">{{ _("Ким чиқим қилди") }}</span>
+    <select name="spent_by">
+      <option value="">{{ _("Ҳамма") }}</option>
+      {% for person in people %}<option value="{{ person.id }}"{% if flt.spent_by == person.id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
+    </select></label>
+  {% endif %}
   <label class="field"><span class="field-label">{{ _("Касса") }}</span>
     <select name="account">
       <option value="">{{ _("Барча кассалар") }}</option>

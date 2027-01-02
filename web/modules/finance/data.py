@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS fin_tx (
     link_amount  INTEGER,
     pair_id      INTEGER,
     note         TEXT NOT NULL DEFAULT '',
+    spent_by     INTEGER REFERENCES web_users(id),
     created_by   INTEGER REFERENCES web_users(id),
     created_at   TEXT NOT NULL DEFAULT (datetime('now')),
     updated_by   INTEGER REFERENCES web_users(id),
@@ -128,6 +129,9 @@ async def seed(store: Store) -> None:
         await w.execute("INSERT OR IGNORE INTO fin_currencies (code, sort_order) VALUES (?, -1)", (base,))
         await w.execute("UPDATE fin_currencies SET rate = 1, updated_at = COALESCE(updated_at, ?) WHERE code = ?",
                         (db_time(utc_now()), base))
+        # «Ким чиқим қилди» came later: older databases get the column (their rows stay as they are).
+        if "spent_by" not in {row["name"] for row in await w.all("PRAGMA table_info(fin_tx)")}:
+            await w.execute("ALTER TABLE fin_tx ADD COLUMN spent_by INTEGER REFERENCES web_users(id)")
         for order, (code, direction, name, in_pnl) in enumerate(DEFAULT_CATEGORIES):
             await w.execute(
                 "INSERT OR IGNORE INTO fin_categories (code, direction, name, in_pnl, sort_order)"
@@ -237,6 +241,8 @@ class Tx:
     updated_at: str | None
     editor: str | None = None
     pair_account_name: str | None = None
+    spent_by: int | None = None  # who made the expense (a platform user)
+    spender: str | None = None
 
     @property
     def is_move(self) -> bool:
@@ -257,7 +263,7 @@ class Tx:
             contact_name=row["contact_name"], link_type=row["link_type"], link_id=row["link_id"],
             link_amount=row["link_amount"], pair_id=row["pair_id"], note=row["note"], author=row["author"],
             created_at=row["created_at"], updated_at=row["updated_at"], editor=row["editor"],
-            pair_account_name=row["pair_account_name"],
+            pair_account_name=row["pair_account_name"], spent_by=row["spent_by"], spender=row["spender"],
         )
 
 
@@ -400,13 +406,14 @@ class ContactChoice:
 TX_SELECT = """
 SELECT t.*, a.name AS account_name, c.name AS category_name, c.code AS category_code,
        COALESCE(c.in_pnl, 0) AS in_pnl, k.name AS contact_name, u.name AS author, e.name AS editor,
-       pa.name AS pair_account_name
+       pa.name AS pair_account_name, COALESCE(NULLIF(s.name, ''), 'ID ' || s.telegram_id) AS spender
 FROM fin_tx t
 JOIN fin_accounts a ON a.id = t.account_id
 LEFT JOIN fin_categories c ON c.id = t.category_id
 LEFT JOIN contacts k ON k.id = t.contact_id
 LEFT JOIN web_users u ON u.id = t.created_by
 LEFT JOIN web_users e ON e.id = t.updated_by
+LEFT JOIN web_users s ON s.id = t.spent_by
 LEFT JOIN fin_tx p ON p.id = t.pair_id
 LEFT JOIN fin_accounts pa ON pa.id = p.account_id
 """
@@ -419,6 +426,7 @@ class TxFilter:
     account_id: int | None = None
     category_id: int | None = None
     contact_id: int | None = None
+    spent_by: int | None = None
     kind: str = ""  # '', 'in', 'out', 'move'
     query: str = ""
     link_type: str | None = None
@@ -442,6 +450,9 @@ class TxFilter:
         if self.contact_id:
             parts.append("t.contact_id = ?")
             params.append(self.contact_id)
+        if self.spent_by:
+            parts.append("t.spent_by = ?")
+            params.append(self.spent_by)
         if self.kind in ("in", "out"):
             parts.append("t.kind = ?")
             params.append(self.kind)
@@ -533,6 +544,7 @@ class TxInput:
     link_type: str | None = None
     link_id: int | None = None
     link_amount: int | None = None
+    spent_by: int | None = None  # expenses: who made it
 
 
 async def save_tx(w: Writer, data: TxInput, user_id: int | None, tx_id: int | None = None) -> int:
@@ -540,13 +552,13 @@ async def save_tx(w: Writer, data: TxInput, user_id: int | None, tx_id: int | No
     values = (
         data.day.isoformat(), data.kind, data.account.id, data.amount, data.account.currency, float(data.rate),
         money.to_base(data.amount, data.rate), data.category_id, contact_id, data.link_type, data.link_id,
-        data.link_amount, data.note,
+        data.link_amount, data.note, data.spent_by if data.kind == "out" else None,
     )
     if tx_id is None:
         tx_id = await w.execute(
             "INSERT INTO fin_tx (day, kind, account_id, amount, currency, rate, amount_base, category_id,"
-            " contact_id, link_type, link_id, link_amount, note, created_by)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " contact_id, link_type, link_id, link_amount, note, spent_by, created_by)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (*values, user_id),
         )
         action = "create"
@@ -554,7 +566,7 @@ async def save_tx(w: Writer, data: TxInput, user_id: int | None, tx_id: int | No
         await w.execute(
             "UPDATE fin_tx SET day = ?, kind = ?, account_id = ?, amount = ?, currency = ?, rate = ?,"
             " amount_base = ?, category_id = ?, contact_id = ?, link_type = ?, link_id = ?, link_amount = ?,"
-            " note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?",
+            " note = ?, spent_by = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?",
             (*values, user_id, tx_id),
         )
         action = "update"
@@ -613,6 +625,58 @@ async def delete_tx(w: Writer, tx: Tx, user_id: int | None) -> None:
         await w.execute("DELETE FROM fin_tx WHERE id = ?", (tx_id,))
     summary = f"{TX_KINDS[tx.kind]} {money.fmt_amount(tx.amount, tx.currency)} · {tx.account_name} · {tx.day}"
     await w.audit(user_id, "delete", "tx", tx.id, summary)
+
+
+@dataclass
+class Person:
+    id: int
+    name: str
+
+
+async def list_people(store: Store, *, include: Iterable[int | None] = ()) -> list[Person]:
+    """Who can be named as having made an expense: everyone who uses the platform, admins first,
+    plus whoever is already named on the expense being edited (even if switched off since)."""
+    extra = sorted({person_id for person_id in include if person_id})
+    also = f" OR id IN ({','.join('?' * len(extra))})" if extra else ""
+    rows = await store.all(
+        "SELECT id, COALESCE(NULLIF(name, ''), 'ID ' || telegram_id) AS name FROM web_users"
+        f" WHERE is_active = 1{also} ORDER BY is_active DESC, role, name COLLATE NOCASE, id",
+        extra,
+    )
+    return [Person(row["id"], row["name"]) for row in rows]
+
+
+@dataclass
+class PersonSpending:
+    person_id: int | None  # None: expenses from before «Ким чиқим қилди» (nobody named)
+    name: str
+    total: int  # base currency
+    count: int
+    share: float = 0.0
+
+
+async def spending_by_person(store: Store, start: date | None, end: date | None) -> list[PersonSpending]:
+    """Expenses counted in profit, per person who made them, biggest first."""
+    parts, params = ["t.kind = 'out'", "COALESCE(c.in_pnl, 1) = 1"], []
+    if start:
+        parts.append("t.day >= ?")
+        params.append(start.isoformat())
+    if end:
+        parts.append("t.day <= ?")
+        params.append(end.isoformat())
+    rows = await store.all(
+        f"""SELECT t.spent_by, COALESCE(NULLIF(u.name, ''), 'ID ' || u.telegram_id) AS name,
+                   SUM(t.amount_base) AS total, COUNT(*) AS n
+            FROM fin_tx t LEFT JOIN fin_categories c ON c.id = t.category_id
+            LEFT JOIN web_users u ON u.id = t.spent_by
+            WHERE {' AND '.join(parts)} GROUP BY t.spent_by ORDER BY total DESC""",
+        params,
+    )
+    result = [PersonSpending(row["spent_by"], row["name"] or "", row["total"] or 0, row["n"]) for row in rows]
+    biggest = max((row.total for row in result), default=0)
+    for row in result:
+        row.share = round(row.total / biggest * 100, 1) if biggest > 0 else 0
+    return result
 
 
 async def profit_totals(store: Store, start: date, end: date) -> tuple[int, int]:

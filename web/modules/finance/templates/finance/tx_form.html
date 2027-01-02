@@ -29,6 +29,20 @@
   <input type="hidden" name="back" value="{{ back }}">
   {% if form.errors.get('link') %}<div class="flash flash-error" role="alert">{{ _(form.errors['link']) }}</div>{% endif %}
   <div class="form-grid">
+    {% if people %}
+    <fieldset class="field field-wide choice{{ ' has-error' if form.errors.get('spent_by') }}">
+      <legend class="field-label">{{ _("Ким чиқим қилди") }}</legend>
+      <div class="choice-chips">
+        {% for person in people %}
+        <label class="choice-chip">
+          <input type="radio" name="spent_by" value="{{ person.id }}"{% if form.data.get('spent_by') == person.id|string %} checked{% endif %}>
+          <span>{{ icon('user') }} {{ person.name }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {{ m.error(form, 'spent_by') }}
+    </fieldset>
+    {% endif %}
     {% if link %}
     <div class="link-box">{{ _("Ҳужжат:") }} <a href="{{ link.url }}"><b>{{ link.title }}</b></a> · {{ link.currency }}</div>
     {% endif %}
